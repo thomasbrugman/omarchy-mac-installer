@@ -4,6 +4,10 @@ All notable changes to Omarchy Mac Installer are documented in this file.
 Future `vX.Y.Z` app releases automatically pull their matching section from here
 into the GitHub Release notes (`Packaging/release/publish-app`).
 
+## Unreleased
+
+- **Remove macOS from Recovery:** `aura remove-macos [--dry-run]` and Utilities → Remove macOS… delete the Mac's one macOS container from the installation's paired Recovery, after the recovery account, default startup disk, Find My and disk layout checks and a typed confirmation. The freed space stays unallocated: nothing adds it to the encrypted Linux root yet. Not run on a real Mac. See `docs/whole-disk.md`.
+
 ## 2.4.0
 
 ### New Features & UI

@@ -529,10 +529,18 @@ final class InstallerWindow: NSWindow {
   }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   private var window: NSWindow?
   private var controller: InstallerView?
   private lazy var model = InstallerModel()
+  private lazy var macOSRemoval: MacOSRemovalFlow = {
+    let flow = MacOSRemovalFlow()
+    flow.canOpenAccountSetup = { [weak self] in
+      self?.model.canShowRecoveryAccountForm == true
+    }
+    flow.openAccountSetup = { [weak self] in self?.model.showRecoveryAccountForm() }
+    return flow
+  }()
 
   func applicationDidBecomeActive(_ notification: Notification) {
     model.returnedFromStartupDisk()
@@ -630,6 +638,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       withTitle: "Create Recovery Account…",
       action: #selector(InstallerView.showRecoveryAccountForm(_:)), keyEquivalent: "")
     account.target = controller
+    if model.recoveryInterface && (RecoveryActions.inRecovery || RecoveryActions.isPreview) {
+      utilities.addItem(.separator())
+      let removal = utilities.addItem(
+        withTitle: "Remove macOS…", action: #selector(removeMacOS(_:)), keyEquivalent: "")
+      removal.target = self
+    }
 
     let windows = submenu("Window")
     windows.addItem(
@@ -667,6 +681,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
       }
     }
+  }
+
+  @objc private func removeMacOS(_ sender: Any?) { macOSRemoval.start() }
+
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    guard item.action == #selector(removeMacOS(_:)) else { return true }
+    return !macOSRemoval.running && model.stage != .installing && !model.creatingAccount
+      && !model.restartingCompletedSetup && !model.restartingWithoutAccount
   }
 
   @objc private func showPreviewHelp(_ sender: Any?) {

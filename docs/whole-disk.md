@@ -1,0 +1,33 @@
+# Whole disk: removing macOS
+
+Some owners want Omarchy to be the only system on the internal disk. This is a destructive, one-way opt-in: macOS, its apps and its files are deleted, and the only way back is a DFU erase and restore. The removal is ported from Aurora Installer (`aurora-silicon/aurora-installer`, `macOS/docs/whole-disk.md`); this page describes what the Omarchy port does and does not do.
+
+## Status
+
+- The Recovery half is here: `aura remove-macos [--dry-run]` and Utilities → Remove macOS… in the installation's paired Recovery.
+- The Linux half is not. Nothing in Omarchy adds the freed space to the root file system yet, so after removal the space macOS had stays unallocated. Aurora's `aurora-whole-disk` refuses a root on dm-crypt, and Omarchy encrypts its root at first boot, so that tool cannot be reused unchanged.
+- `aura remove-macos` has not been run on a real Mac, here or in Aurora. The planner and its refusals are covered by fixtures only.
+
+## What stays and what goes
+
+Kept, always: Apple's iSC container (first partition), Apple's System Recovery container (last partition), this installation's startup container with its System, Data, Preboot and paired Recovery volumes, its EFI partition, the Linux partitions, other startup containers and anything that isn't APFS. Deleted: exactly one APFS container holding a full macOS, recognized by a System volume plus an Update volume. `diskutil apfs deleteContainer` deletes every volume in the container, so that container must hold exactly one macOS and nothing else: one System and one Data volume in the same volume group, and otherwise only macOS's own Preboot, Recovery, VM and Update volumes, each at most once. Anything else refuses (`MacOSRemoval.plan`).
+
+## Owner first
+
+With macOS gone, every later startup-security change needs an owner of the startup container, authenticated in its paired Recovery. The first enrollment uses the macOS owner, and that owner is deleted with macOS. The recovery account is optional in Omarchy's Recovery setup, but removal requires it to be `finalized` in its record, an APFS volume owner of the startup container's Data volume now, and its password must verify at the confirmation. When the account is missing or unfinished, removal stops before reading the disk and says what to do (`MacOSRemoval.ownerGate`); the app offers Create Recovery Account… when that form can open.
+
+## Flow
+
+Removal runs only in the installation's own paired Recovery. Preflight, in order: paired-Recovery gate, owner record and ownership, this installation is the default startup disk, Find My off (no `fmm-mobileme-token-FMM` in NVRAM; when NVRAM can't be read removal stops), one reading of the disk planned by `MacOSRemoval.plan`. It prints the plan and the consequences, asks for the exact phrase `remove macos and all its data`, then the owner's password. Immediately before deletion the disk is read again and must equal the reviewed plan, and the partition is resolved once more by its GPT UUID. Then `diskutil apfs deleteContainer <partition UUID>` runs, the disk is read again, and every kept partition must be exactly where it was (`MacOSRemoval.verifyRemoved`). `--dry-run` stops after printing the plan.
+
+After a verified deletion Recovery writes `aurora/whole-disk/removed.json` on the EFI partition: the removed partition's UUID and the freed extent, in the format Aurora's `aurora-whole-disk` reads. Nothing in Omarchy reads it yet; it is the hand-off for a later Linux-side claim.
+
+## Interruptions
+
+- Before `deleteContainer` nothing is written except the Recovery journal `Aurora/Recovery/State/whole-disk-removal.json`.
+- If `deleteContainer` fails and the disk still equals the plan, the journal is removed: nothing changed.
+- If it fails part way, running `aura remove-macos` (or Remove macOS…) again decides from the journal and a new reading (`MacOSRemoval.resume`): every other partition exactly as recorded and the macOS partition and container both still there means the deletion never started; both gone means it finished; anything else stops with the log.
+
+## Tests
+
+`Recovery/Tests/MacOSRemovalCheck.swift` (in `Recovery/test-all.sh`): planner, freed extent, record, review and verification, the confirmation phrase, the owner step, resume and the refusal cases on a fixture of a real M2 layout.

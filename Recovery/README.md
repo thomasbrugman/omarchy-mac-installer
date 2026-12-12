@@ -84,3 +84,7 @@ The recovery account deliberately remains the stub’s only admin account (uid 5
 Recovery app updates retain the external data directory. A previously installed app with embedded inputs is migrated once after checking the target UUIDs and every payload hash. The old signed bundle remains unchanged during migration and rollback; immutable app backups carry their target binding in an adjacent JSON record. Existing account state and journals under `Aurora/Recovery/State` are preserved.
 
 Installation-specific data under `Aurora/Recovery/InstallData` is not code-signed. Its target identities, file inventory, sizes and hashes are checked separately; this preserves the previous stub-data trust level. The application bundle retains its original signature unchanged.
+
+## Removing macOS
+
+`aura remove-macos [--dry-run]` and Utilities → Remove macOS… delete the Mac's macOS container so Omarchy is the only installed system. It requires this installation's paired Recovery, a finalized recovery account that owns the startup container, this installation as the default startup disk and Find My off, then the phrase `remove macos and all its data` and the account's password. The freed space stays unallocated; no Linux-side claim exists yet. The command has fixture coverage only and has not deleted a container on a real Mac. Design and limits: [`docs/whole-disk.md`](../docs/whole-disk.md).

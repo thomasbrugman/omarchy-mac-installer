@@ -34,3 +34,4 @@ compile_run completion-action Sources/CompletionAction.swift Tests/CompletionAct
 compile_run authorization-prompt Sources/AuthorizationPrompt.swift Sources/RecoveryPasswordRejected.swift Tests/AuthorizationPromptCheck.swift
 compile_run recovery-theme Sources/InstallerTheme.swift Sources/RecoveryTheme.swift Tests/RecoveryThemeCheck.swift
 compile_run window-layout Sources/RecoveryWindowLayout.swift Tests/RecoveryWindowLayoutCheck.swift
+compile_run macos-removal Sources/MacOSRemoval.swift Tests/MacOSRemovalCheck.swift
