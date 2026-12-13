@@ -6,7 +6,8 @@ Some owners want Omarchy to be the only system on the internal disk. This is a d
 
 - The Recovery half is here: `aura remove-macos [--dry-run]` and Utilities → Remove macOS… in the installation's paired Recovery.
 - The Linux half is not. Nothing in Omarchy adds the freed space to the root file system yet, so after removal the space macOS had stays unallocated. Aurora's `aurora-whole-disk` refuses a root on dm-crypt, and Omarchy encrypts its root at first boot, so that tool cannot be reused unchanged.
-- `aura remove-macos` has not been run on a real Mac, here or in Aurora. The planner and its refusals are covered by fixtures only.
+- `aura remove-macos --dry-run` and `aura remove-macos` each ran once on one Mac (J700AP, system firmware 27.2, Recovery 26.6.2) from an ad hoc test build: every preflight check passed, the one macOS container was deleted and every kept partition verified. Utilities → Remove macOS…, the refusals and the interruption paths have not run on a real Mac; fixtures cover them.
+- `diskutil` renumbers the partitions after the deletion: the Linux root that was `disk0s6` became the fifth entry. Nothing here depends on a partition's number; they are found by GPT UUID.
 
 ## What stays and what goes
 
@@ -18,7 +19,7 @@ With macOS gone, every later startup-security change needs an owner of the start
 
 ## Flow
 
-Removal runs only in the installation's own paired Recovery. Preflight, in order: paired-Recovery gate, owner record and ownership, this installation is the default startup disk, Find My off (no `fmm-mobileme-token-FMM` in NVRAM; when NVRAM can't be read removal stops), one reading of the disk planned by `MacOSRemoval.plan`. It prints the plan and the consequences, asks for the exact phrase `remove macos and all its data`, then the owner's password. Immediately before deletion the disk is read again and must equal the reviewed plan, and the partition is resolved once more by its GPT UUID. Then `diskutil apfs deleteContainer <partition UUID>` runs, the disk is read again, and every kept partition must be exactly where it was (`MacOSRemoval.verifyRemoved`). `--dry-run` stops after printing the plan.
+Removal runs only in the installation's own paired Recovery. To get there: shut down, wait until the Mac is fully off, press and hold the power button in one press until “Loading startup options” appears, choose Options and run `/Volumes/Omarchy/aura` in Terminal. Options opens the Recovery of the default startup disk, so with macOS as the default, or after a press and release before the hold, it is another Recovery and the paired-Recovery gate refuses. Preflight, in order: paired-Recovery gate, owner record and ownership, this installation is the default startup disk, Find My off (no `fmm-mobileme-token-FMM` in NVRAM; when NVRAM can't be read removal stops), one reading of the disk planned by `MacOSRemoval.plan`. It prints the plan and the consequences, asks for the exact phrase `remove macos and all its data`, then the owner's password. Immediately before deletion the disk is read again and must equal the reviewed plan, and the partition is resolved once more by its GPT UUID. Then `diskutil apfs deleteContainer <partition UUID>` runs, the disk is read again, and every kept partition must be exactly where it was (`MacOSRemoval.verifyRemoved`). `--dry-run` stops after printing the plan.
 
 After a verified deletion Recovery writes `aurora/whole-disk/removed.json` on the EFI partition: the removed partition's UUID and the freed extent, in the format Aurora's `aurora-whole-disk` reads. Nothing in Omarchy reads it yet; it is the hand-off for a later Linux-side claim.
 
