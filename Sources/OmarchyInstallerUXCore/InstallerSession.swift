@@ -63,6 +63,8 @@
     /// Single boot: after the install, Recovery offers to remove macOS so
     /// Omarchy is the only system. The installer only records the choice.
     public private(set) var singleBoot = false
+    /// The size the plan had before Single boot took its own.
+    private var alongsideOmarchyBytes: UInt64?
     public private(set) var prefetchState: PayloadPrefetchState = .verified
 
     /// What each channel offers this Mac, for the channel menu. Empty until
@@ -471,6 +473,24 @@
       }
       singleBoot = value
       phase = .planReview(plan, acknowledged: false)
+    }
+
+    /// Leaving the choice. Single boot has no size to choose: beside a macOS
+    /// it shrinks, Omarchy starts at its smallest and grows once macOS is
+    /// removed. Back on Alongside, the plan gets the size it had.
+    public func confirmBootChoice() async {
+      guard case .planReview(let plan, _) = phase, plan.isResizable else { return }
+      var bytes = plan.omarchyBytes
+      if singleBoot {
+        bytes = plan.fixedMacOSBytes == nil ? plan.minimumBytes : plan.maximumBytes
+        alongsideOmarchyBytes = alongsideOmarchyBytes ?? plan.omarchyBytes
+      } else if let before = alongsideOmarchyBytes {
+        bytes = before
+        alongsideOmarchyBytes = nil
+      }
+      if bytes != plan.omarchyBytes {
+        await replan(omarchyBytes: bytes)
+      }
     }
 
     public func setAcknowledged(_ value: Bool) {

@@ -278,7 +278,8 @@ struct OnePageInstallerView: View {
       VStack(alignment: .leading, spacing: Space.s) {
         DiskSplitPanel(
           plan: plan,
-          editable: plan.isResizable,
+          editable: plan.isResizable && !session.singleBoot,
+          singleBoot: session.singleBoot,
           isBusy: session.isBusy,
           onSizeChosen: { bytes in
             chosenOmarchyBytes = bytes
@@ -307,7 +308,9 @@ struct OnePageInstallerView: View {
 
     case .awaitingInstall(let plan, let helper, _):
       VStack(alignment: .leading, spacing: Space.s) {
-        DiskSplitPanel(plan: plan, editable: false, isBusy: false, onSizeChosen: { _ in })
+        DiskSplitPanel(
+          plan: plan, editable: false, singleBoot: session.singleBoot, isBusy: false,
+          onSizeChosen: { _ in })
         PrefetchStrip(
           state: session.prefetchState,
           onRetry: session.canRetryPrefetch ? { session.retryPrefetch() } : nil
@@ -397,6 +400,8 @@ struct OnePageInstallerView: View {
     case .planReview where !bootChoiceConfirmed:
       Button {
         bootChoiceConfirmed = true
+        chosenOmarchyBytes = nil
+        Task { await session.confirmBootChoice() }
       } label: {
         footerLabel(PlainLanguage.checkContinue)
       }
@@ -1051,6 +1056,7 @@ private struct DownloadPanel: View {
 private struct DiskSplitPanel: View {
   let plan: PlanDisplay
   let editable: Bool
+  var singleBoot = false
   let isBusy: Bool
   let onSizeChosen: (UInt64) -> Void
   var onEditingChange: (Bool) -> Void = { _ in }
@@ -1103,8 +1109,14 @@ private struct DiskSplitPanel: View {
           }
         }
       }
-      ForEach(plan.spaceCautions(for: displayedOmarchyBytes), id: \.self) { caution in
-        CautionCallout(text: caution)
+      if singleBoot {
+        Text(PlainLanguage.singleBootSizeNote)
+          .omarchyHelpText()
+          .padding(.horizontal, Space.xs)
+      } else {
+        ForEach(plan.spaceCautions(for: displayedOmarchyBytes), id: \.self) { caution in
+          CautionCallout(text: caution)
+        }
       }
     }
     .sheet(

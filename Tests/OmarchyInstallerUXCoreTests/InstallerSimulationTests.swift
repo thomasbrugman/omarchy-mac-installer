@@ -22,6 +22,36 @@
       }
     }
 
+    func testSingleBootTakesTheSmallestSizeAndAlongsideGetsItsSizeBack() async {
+      let session = InstallerSession(
+        environment: InstallerSimulationEnvironment(scenario: .reserveColorPreview, delay: .zero))
+      await session.inspect()
+      await session.continueToPlan()
+      session.continueToPlanReview()
+      await session.replan(omarchyBytes: 43_000_000_000)
+      func plan() -> PlanDisplay? {
+        guard case .planReview(let plan, let acknowledged) = session.phase, !acknowledged else {
+          return nil
+        }
+        return plan
+      }
+      let minimum = try? XCTUnwrap(plan()?.minimumBytes)
+      XCTAssertNotEqual(minimum, 43_000_000_000)
+
+      await session.confirmBootChoice()
+      XCTAssertEqual(plan()?.omarchyBytes, 43_000_000_000, "Alongside keeps the chosen size")
+
+      session.setSingleBoot(true)
+      await session.confirmBootChoice()
+      XCTAssertEqual(plan()?.omarchyBytes, minimum)
+      await session.confirmBootChoice()
+      XCTAssertEqual(plan()?.omarchyBytes, minimum)
+
+      session.setSingleBoot(false)
+      await session.confirmBootChoice()
+      XCTAssertEqual(plan()?.omarchyBytes, 43_000_000_000)
+    }
+
     func testMacOSAlreadyBelowItsReserveIsRefusedWithTheDeficit() async {
       // As in the planner: no space can be taken from macOS, so the shortfall
       // is Omarchy's 40 GB minimum plus the 3 GB below the 38 GB reserve.
