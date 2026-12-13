@@ -636,10 +636,15 @@ struct OnePageInstallerView: View {
         Text(PlainLanguage.bootChoiceSingle).tag(true)
       }
       .pickerStyle(.radioGroup)
+      .horizontalRadioGroupLayout()
       .font(OmarchyTheme.detail)
       .disabled(session.isBusy || session.isEditingSize)
+      // One line, so the acknowledgement below stays in view; the full
+      // caution is on the screen before Install.
       if session.singleBoot {
-        CautionCallout(text: PlainLanguage.singleBootNote)
+        Text(PlainLanguage.singleBootHint)
+          .omarchyHelpText()
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
     .padding(.horizontal, Space.xs)

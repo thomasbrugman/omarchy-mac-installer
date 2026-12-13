@@ -101,8 +101,10 @@
     public static let encryptionChoiceUnconfirmed =
       "Encryption was recorded, but the installer could not confirm the disk was unmounted."
     public static let bootChoiceLabel = "Install as"
-    public static let bootChoiceNormal = "Normal: keep macOS beside Omarchy"
-    public static let bootChoiceSingle = "Single boot: remove macOS afterwards"
+    public static let bootChoiceNormal = "Normal (keep macOS)"
+    public static let bootChoiceSingle = "Single boot (remove macOS later)"
+    public static let singleBootHint =
+      "Nothing is removed now. Recovery offers to remove macOS after the install."
     public static let singleBootNote =
       "Nothing is removed now. After the install, Recovery asks for a recovery account and then offers to remove macOS and all its data, which can’t be undone. If it doesn’t offer it, choose Utilities → Remove macOS… there."
     public static let prefetchPaused = "Download paused"
