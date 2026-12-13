@@ -174,7 +174,7 @@ struct OnePageInstallerView: View {
 
   @ViewBuilder
   private var header: some View {
-    if let host {
+    if let host = host ?? session.inspectedHost {
       HStack(spacing: Space.s + Space.xxs) {
         Text(host.header(chosenOmarchyBytes: chosenOmarchyBytes))
           .font(OmarchyTheme.eyebrow)

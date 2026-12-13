@@ -834,6 +834,9 @@
     public func openStartupDisk() -> Bool { environment.openStartupDisk() }
 
     public var powerButtonGuide: MacPowerButtonGuide { lastHost?.powerButtonGuide ?? .generic }
+    /// The Mac the last inspection found, for views that can miss the brief
+    /// `.welcome` phase before planning starts.
+    public var inspectedHost: HostDisplay? { lastHost }
 
     public func prepareRecoveryHandoffAndShutdown() async throws -> Bool {
       guard !isBusy else { return false }
