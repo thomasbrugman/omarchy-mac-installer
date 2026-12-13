@@ -2006,6 +2006,33 @@
       XCTAssertEqual(handoff.warning, PlainLanguage.encryptionChoiceNotRecorded)
     }
 
+    func testSingleBootChoiceReachesTheInstallAndClearsTheApproval() async throws {
+      for chosen in [false, true] {
+        let environment = MockInstallerEnvironment()
+        environment.executeResults = [.success(MockInstallerEnvironment.recoveryCompletion)]
+        let session = InstallerSession(environment: environment, allowsEncryption: true)
+        XCTAssertFalse(session.singleBoot)
+        session.setSingleBoot(true)
+        XCTAssertFalse(session.singleBoot, "the choice belongs to the plan review")
+        await session.inspect()
+        await session.continueToPlan()
+        session.continueToPlanReview()
+        session.setAcknowledged(true)
+        if chosen {
+          session.setSingleBoot(true)
+          guard case .planReview(_, let acknowledged) = session.phase else {
+            return XCTFail("expected the plan review")
+          }
+          XCTAssertFalse(acknowledged)
+          session.setAcknowledged(true)
+        }
+        session.approve()
+        session.presentInstallCredentials()
+        await session.submit(try authorization())
+        XCTAssertEqual(environment.lastSingleBoot, chosen)
+      }
+    }
+
     func testRecoveryRetrySubmitKeepsTheBuildEncryptionSetting() async throws {
       for allowsEncryption in [true, false] {
         let environment = MockInstallerEnvironment()
@@ -2105,6 +2132,7 @@
     private(set) var prepareCount = 0
     private(set) var lastOperation: InstallOperationKind?
     private(set) var lastEncryptLinuxDisk: Bool?
+    private(set) var lastSingleBoot: Bool?
     private var approved = false
 
     var hasApprovedPlan: Bool { approved }
@@ -2233,11 +2261,13 @@
       operation: InstallOperationKind,
       authorization: MachineOwnerAuthorization,
       encryptLinuxDisk: Bool,
+      singleBoot: Bool,
       journal: @escaping @Sendable (Data) -> Void
     ) async throws -> CompletionDisplay {
       executeCount += 1
       calls.append("execute")
       lastEncryptLinuxDisk = encryptLinuxDisk
+      lastSingleBoot = singleBoot
       savedJournal = journal
       await executeGate?.wait()
       lastOperation = operation

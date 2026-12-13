@@ -558,6 +558,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let controller = InstallerView(model: model)
     window.contentViewController = controller
     self.controller = controller
+    controller.beforeRestart = { [weak self] restart in
+      guard let self else { return restart() }
+      self.offerSingleBoot(restart)
+    }
     window.setFrame(RecoveryWindowLayout.initialFrame, display: false)
     LaunchTrace.mark("window.contentCreated")
     window.center()
@@ -684,6 +688,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   }
 
   @objc private func removeMacOS(_ sender: Any?) { macOSRemoval.start() }
+
+  private var singleBootOffered = false
+  private var checkingSingleBoot = false
+  /// Single boot was chosen in the installer: before the first restart, offer
+  /// Remove macOS once. Declining restarts with macOS kept; the menu item stays.
+  private func offerSingleBoot(_ restart: @escaping () -> Void) {
+    guard !singleBootOffered, !RecoveryActions.isPreview, RecoveryActions.inRecovery,
+      !macOSRemoval.running
+    else { return restart() }
+    guard !checkingSingleBoot else { return }
+    checkingSingleBoot = true
+    DispatchQueue.global(qos: .userInitiated).async {
+      let pending = RecoveryActions.singleBootPending()
+      DispatchQueue.main.async {
+        self.checkingSingleBoot = false
+        guard pending else { return restart() }
+        self.singleBootOffered = true
+        InstallerLog.shared.append(
+          "Single boot was chosen in the installer. Offering Remove macOS.")
+        let alert = NSAlert()
+        alert.messageText = "You chose Single boot"
+        alert.informativeText =
+          "Omarchy is installed and macOS is still here. Remove macOS now to keep only Omarchy? You’ll see exactly what is deleted and confirm with a phrase and your recovery account’s password. You can also do this later from Utilities → Remove macOS…."
+        alert.addButton(withTitle: "Remove macOS…")
+        alert.addButton(withTitle: "Restart and Keep macOS")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: self.macOSRemoval.start()
+        case .alertSecondButtonReturn: restart()
+        default: self.singleBootOffered = false
+        }
+      }
+    }
+  }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     guard item.action == #selector(removeMacOS(_:)) else { return true }

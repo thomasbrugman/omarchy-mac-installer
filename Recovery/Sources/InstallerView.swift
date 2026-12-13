@@ -600,12 +600,17 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
   @objc private func restartPressed() {
     // Restarting without the optional account records the deferral, so a
     // later Recovery session can still offer it.
-    if model.accountOffered {
-      model.skipRecoveryAccountAndRestart()
-    } else {
-      model.finishSetup()
+    let restart = { [model] in
+      if model.accountOffered {
+        model.skipRecoveryAccountAndRestart()
+      } else {
+        model.finishSetup()
+      }
     }
+    if let beforeRestart { beforeRestart(restart) } else { restart() }
   }
+  /// Runs before Restart acts; it calls its argument to go on with the restart.
+  var beforeRestart: ((_ restart: @escaping () -> Void) -> Void)?
 
   @discardableResult private func present(_ panel: RecoverySheet) -> Bool {
     sheets.present(panel, on: view.window)

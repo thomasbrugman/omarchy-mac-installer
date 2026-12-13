@@ -145,9 +145,10 @@
       operation: InstallOperationKind,
       authorization: MachineOwnerAuthorization,
       encryptLinuxDisk: Bool,
+      singleBoot: Bool,
       journal: @escaping @Sendable (Data) -> Void
     ) async throws -> CompletionDisplay {
-      _ = encryptLinuxDisk
+      _ = (encryptLinuxDisk, singleBoot)
       if scenario == .credentialReject {
         let first = lock.withLock { () -> Bool in
           credentialAttempts += 1

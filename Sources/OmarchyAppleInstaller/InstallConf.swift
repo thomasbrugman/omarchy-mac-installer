@@ -15,13 +15,18 @@ public struct InstallConf: Equatable, Sendable {
 
   public let encrypt: Bool
   public let lane: String
+  /// The person chose Single boot. Never part of `install.conf`, which first
+  /// boot reads: it is recorded beside it as `SingleBootChoice.fileName`, for
+  /// Recovery, so `serialized` and `parse` leave it out.
+  public let singleBoot: Bool
 
-  public init(encrypt: Bool, lane: String) throws {
+  public init(encrypt: Bool, lane: String, singleBoot: Bool = false) throws {
     guard Self.allowedLanes.contains(lane) else {
       throw InstallConfError.invalidLane
     }
     self.encrypt = encrypt
     self.lane = lane
+    self.singleBoot = singleBoot
   }
 
   public var serialized: String {
@@ -69,4 +74,14 @@ public struct InstallConf: Equatable, Sendable {
     }
     return try parse(text)
   }
+}
+
+/// The Single boot choice, `omarchy/single-boot` on the target ESP. The
+/// installer can only record it: macOS is removed later, in the paired
+/// Recovery, which offers Remove macOS when this file is present. A Normal
+/// install has no such file.
+public enum SingleBootChoice {
+  public static let fileName = "single-boot"
+  public static let relativePath = "omarchy/single-boot"
+  public static let document = Data("format=1\nsingle-boot=1\n".utf8)
 }

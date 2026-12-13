@@ -292,6 +292,7 @@
         authorization: MachineOwnerAuthorization(
           username: "simulation", password: Data("dummy".utf8)),
         encryptLinuxDisk: true,
+        singleBoot: false,
         journal: { _ in XCTFail("Recovery retry must not simulate another disk write") })
       XCTAssertEqual(result.nextAction, .enterRecovery)
     }
@@ -472,7 +473,8 @@
 
     func execute(
       operation: InstallOperationKind, authorization: MachineOwnerAuthorization,
-      encryptLinuxDisk: Bool, journal: @escaping @Sendable (Data) -> Void
+      encryptLinuxDisk: Bool, singleBoot: Bool,
+      journal: @escaping @Sendable (Data) -> Void
     ) async throws -> CompletionDisplay {
       for (index, line) in InstallerSimulationEnvironment.journalLines.enumerated() {
         journal(line)

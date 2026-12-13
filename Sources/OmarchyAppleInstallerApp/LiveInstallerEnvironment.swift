@@ -595,10 +595,11 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
     configuration: InstallerReleaseConfiguration,
     plan: ValidatedEnginePlan,
     authorization: MachineOwnerAuthorization,
-    encrypt: Bool
+    encrypt: Bool,
+    singleBoot: Bool
   ) async -> InstallConfHandoff {
     let lane = lock.withLock { selectedLane }
-    guard let conf = try? InstallConf(encrypt: encrypt, lane: lane) else {
+    guard let conf = try? InstallConf(encrypt: encrypt, lane: lane, singleBoot: singleBoot) else {
       return .notRecorded
     }
     do {
@@ -627,6 +628,7 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
     operation: InstallOperationKind,
     authorization: MachineOwnerAuthorization,
     encryptLinuxDisk: Bool,
+    singleBoot: Bool,
     journal: @escaping @Sendable (Data) -> Void
   ) async throws -> CompletionDisplay {
     guard buildProfile.allowsEncryption || !encryptLinuxDisk else {
@@ -702,7 +704,8 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
         configuration: configuration,
         plan: prepared.review.plan,
         authorization: authorization,
-        encrypt: encryptLinuxDisk
+        encrypt: encryptLinuxDisk,
+        singleBoot: singleBoot
       )
       if operation == .install {
         let elapsed = ProcessInfo.processInfo.systemUptime - executionStarted

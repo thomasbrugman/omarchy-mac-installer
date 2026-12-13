@@ -161,6 +161,16 @@ enum MacOSRemoval {
     }
   }
 
+  /// `omarchy/single-boot` on the installation's ESP: the installer in macOS
+  /// recorded that the person chose Single boot. Only the exact document
+  /// counts; anything else is treated as a Normal install, so Recovery does
+  /// not offer the removal by itself. It is never a permission: the removal
+  /// keeps every check and the typed phrase.
+  static let singleBootPath = "omarchy/single-boot"
+  static func singleBootChosen(_ document: Data?) -> Bool {
+    document == Data("format=1\nsingle-boot=1\n".utf8)
+  }
+
   /// What the owner is told before typing the phrase, in the CLI and the app.
   static func consequences(owner: String) -> String {
     """

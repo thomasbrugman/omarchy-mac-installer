@@ -11,6 +11,17 @@ extension RecoveryActions {
   static var wholeDiskJournal: URL { state.appendingPathComponent("whole-disk-removal.json") }
   static let claimRecordPath = "aurora/whole-disk/removed.json"
 
+  /// The person chose Single boot in the installer and macOS has not been
+  /// removed yet. Read-only; any failure means no.
+  static func singleBootPending() -> Bool {
+    guard inRecovery, let volume = try? esp() else { return false }
+    let chosen = MacOSRemoval.singleBootChosen(
+      try? Data(contentsOf: volume.appendingPathComponent(MacOSRemoval.singleBootPath)))
+    return chosen
+      && !FileManager.default.fileExists(
+        atPath: volume.appendingPathComponent(claimRecordPath).path)
+  }
+
   static func wholeDiskInstallation() throws -> WholeDiskInstallation {
     let config = try configuration.get()
     return WholeDiskInstallation(

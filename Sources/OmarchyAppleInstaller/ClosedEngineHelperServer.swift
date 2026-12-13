@@ -549,6 +549,7 @@
       storeIdentifier: String,
       offsetBytes: UInt64,
       lengthBytes: UInt64,
+      singleBoot: Bool = false,
       authorization: MachineOwnerAuthorization
     ) async throws {
       guard !isRetiring else { throw ClosedEngineHelperError.retiring }
@@ -571,7 +572,9 @@
       else {
         throw ClosedEngineHelperError.installConfTargetMismatch
       }
-      let conf = try InstallConf.parse(document)
+      let parsed = try InstallConf.parse(document)
+      let conf = try InstallConf(
+        encrypt: parsed.encrypt, lane: parsed.lane, singleBoot: singleBoot)
       let disks = espDisks
       let workingDirectory = self.workingDirectory
       let store = completed.storeIdentifier
@@ -807,6 +810,7 @@
       storeIdentifier: String,
       offsetBytes: UInt64,
       lengthBytes: UInt64,
+      singleBoot: Bool,
       machineOwner: String,
       password: Data,
       reply: @escaping @Sendable (Data?, NSError?) -> Void
@@ -823,6 +827,7 @@
             storeIdentifier: storeIdentifier,
             offsetBytes: offsetBytes,
             lengthBytes: lengthBytes,
+            singleBoot: singleBoot,
             authorization: authorization
           )
           let (data, error) = InstallConfXPCCodec.encodeReply(error: nil, encrypt: true)

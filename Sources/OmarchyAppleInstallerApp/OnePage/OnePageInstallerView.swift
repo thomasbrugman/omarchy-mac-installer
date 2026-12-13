@@ -291,6 +291,7 @@ struct OnePageInstallerView: View {
         } else {
           plainInstallCaution
         }
+        bootChoice
       }
       if let notice = session.allocationNotice {
         CautionCallout(text: notice)
@@ -309,6 +310,9 @@ struct OnePageInstallerView: View {
           encryptionNote
         } else {
           plainInstallCaution
+        }
+        if session.singleBoot {
+          CautionCallout(text: PlainLanguage.singleBootNote)
         }
       }
       if !helper.isReady {
@@ -618,6 +622,27 @@ struct OnePageInstallerView: View {
     Text(PlainLanguage.encryptionNote)
       .omarchyHelpText()
       .padding(.horizontal, Space.xs)
+  }
+
+  /// Normal or Single boot. The installer runs in macOS and can't remove it,
+  /// so Single boot is only recorded here and carried out in Recovery.
+  private var bootChoice: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Picker(
+        PlainLanguage.bootChoiceLabel,
+        selection: Binding(get: { session.singleBoot }, set: { session.setSingleBoot($0) })
+      ) {
+        Text(PlainLanguage.bootChoiceNormal).tag(false)
+        Text(PlainLanguage.bootChoiceSingle).tag(true)
+      }
+      .pickerStyle(.radioGroup)
+      .font(OmarchyTheme.detail)
+      .disabled(session.isBusy || session.isEditingSize)
+      if session.singleBoot {
+        CautionCallout(text: PlainLanguage.singleBootNote)
+      }
+    }
+    .padding(.horizontal, Space.xs)
   }
 
   /// The private plain-install test build never encrypts; every other build

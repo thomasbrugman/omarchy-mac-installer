@@ -395,6 +395,11 @@ import Foundation
     }
 
     precondition(MacOSRemoval.phrase == "remove macos and all its data")
+    precondition(MacOSRemoval.singleBootChosen(Data("format=1\nsingle-boot=1\n".utf8)))
+    for other in ["", "format=1\nsingle-boot=0\n", "format=2\nsingle-boot=1\n", "single-boot=1\n"] {
+      precondition(!MacOSRemoval.singleBootChosen(Data(other.utf8)))
+    }
+    precondition(!MacOSRemoval.singleBootChosen(nil))
     precondition(MacOSRemoval.confirms("remove macos and all its data"))
     precondition(MacOSRemoval.confirms("  remove macos and all its data "))
     for wrong in [

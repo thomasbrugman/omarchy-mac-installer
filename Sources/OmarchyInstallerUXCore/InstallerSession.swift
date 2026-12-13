@@ -60,6 +60,9 @@
     /// the private plain-install test profile, which never does. It is not a
     /// choice the person makes.
     public let allowsEncryption: Bool
+    /// Single boot: after the install, Recovery offers to remove macOS so
+    /// Omarchy is the only system. The installer only records the choice.
+    public private(set) var singleBoot = false
     public private(set) var prefetchState: PayloadPrefetchState = .verified
 
     /// What each channel offers this Mac, for the channel menu. Empty until
@@ -461,6 +464,15 @@
       phase = .planReview(plan, acknowledged: false)
     }
 
+    /// Changing the choice clears the tick: the approval names what was read.
+    public func setSingleBoot(_ value: Bool) {
+      guard !isBusy, value != singleBoot, case .planReview(let plan, _) = phase else {
+        return
+      }
+      singleBoot = value
+      phase = .planReview(plan, acknowledged: false)
+    }
+
     public func setAcknowledged(_ value: Bool) {
       guard !isBusy, case .planReview(let plan, _) = phase else {
         return
@@ -655,6 +667,7 @@
           operation: context.kind,
           authorization: authorization,
           encryptLinuxDisk: allowsEncryption,
+          singleBoot: singleBoot,
           journal: { [weak self] chunk in
             receivedJournal.append(chunk)
             Task { @MainActor in

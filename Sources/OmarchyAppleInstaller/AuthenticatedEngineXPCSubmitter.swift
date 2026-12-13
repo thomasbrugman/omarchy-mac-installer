@@ -61,6 +61,7 @@
       storeIdentifier: String,
       offsetBytes: UInt64,
       lengthBytes: UInt64,
+      singleBoot: Bool,
       machineOwner: String,
       password: Data,
       reply: @escaping @Sendable (Data?, NSError?) -> Void
@@ -772,6 +773,7 @@
           storeIdentifier: storeIdentifier,
           offsetBytes: offsetBytes,
           lengthBytes: lengthBytes,
+          singleBoot: conf.singleBoot,
           machineOwner: authorization.username,
           password: authorization.password
         ) { response, error in

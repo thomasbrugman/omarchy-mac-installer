@@ -1412,6 +1412,7 @@
       storeIdentifier: String,
       offsetBytes: UInt64,
       lengthBytes: UInt64,
+      singleBoot: Bool,
       machineOwner: String,
       password: Data,
       reply: @escaping @Sendable (Data?, NSError?) -> Void

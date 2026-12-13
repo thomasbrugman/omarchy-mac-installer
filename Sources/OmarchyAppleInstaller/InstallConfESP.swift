@@ -365,8 +365,39 @@
         throw InstallConfESPError.readbackMismatch
       }
       guard observed == conf.serializedData,
-        let parsed = try? InstallConf.parse(observed), parsed == conf
+        let parsed = try? InstallConf.parse(observed),
+        parsed.encrypt == conf.encrypt, parsed.lane == conf.lane
       else { throw InstallConfESPError.readbackMismatch }
+      recordSingleBoot(conf.singleBoot, in: directory)
+    }
+
+    /// Best effort, after `install.conf` is proven: first boot must never lose
+    /// its handover to this. Without the file Recovery does not offer Remove
+    /// macOS by itself; Utilities → Remove macOS… stays. A Normal install
+    /// removes the file an earlier attempt left.
+    private func recordSingleBoot(_ chosen: Bool, in directory: Int32) {
+      guard chosen else {
+        _ = unlinkat(directory, SingleBootChoice.fileName, 0)
+        return
+      }
+      let temporary = ".\(SingleBootChoice.fileName).\(UUID().uuidString.lowercased()).tmp"
+      let pending = openat(
+        directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+      guard pending >= 0 else { return }
+      defer { _ = unlinkat(directory, temporary, 0) }
+      let handle = FileHandle(fileDescriptor: pending, closeOnDealloc: true)
+      do {
+        try handle.write(contentsOf: SingleBootChoice.document)
+        try handle.synchronize()
+        try handle.close()
+      } catch {
+        try? handle.close()
+        return
+      }
+      guard renameat(directory, temporary, directory, SingleBootChoice.fileName) == 0 else {
+        return
+      }
+      synchronizeDirectory(directory)
     }
 
     private static func bestEffortDirectorySync(_ descriptor: Int32) {

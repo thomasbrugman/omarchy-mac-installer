@@ -98,6 +98,16 @@
       XCTAssertEqual(helper.conf, conf)
     }
 
+    func testSingleBootIsNeverPartOfInstallConf() throws {
+      let single = try InstallConf(encrypt: true, lane: "stable", singleBoot: true)
+      XCTAssertEqual(
+        single.serialized, try InstallConf(encrypt: true, lane: "stable").serialized)
+      XCTAssertFalse(try InstallConf.parse(single.serializedData).singleBoot)
+      XCTAssertEqual(SingleBootChoice.relativePath, "omarchy/single-boot")
+      XCTAssertEqual(
+        String(decoding: SingleBootChoice.document, as: UTF8.self), "format=1\nsingle-boot=1\n")
+    }
+
     func testWriterTreatsMountFailureAsDefaultOn() async throws {
       let helper = MockInstallConfESPHelper(result: .failure(.mountFailed))
       let writer = InstallConfESPWriter(helper: helper)
@@ -219,6 +229,38 @@
       XCTAssertEqual(disks.mountPoints.count, 2)
       XCTAssertNotEqual(disks.mountPoints[0], disks.mountPoints[1])
       XCTAssertEqual(try Data(contentsOf: sentinel), Data("keep".utf8))
+    }
+
+    func testMountWriterRecordsSingleBootBesideInstallConfOnlyWhenChosen() throws {
+      for chosen in [true, false] {
+        let root = FileManager.default.temporaryDirectory
+          .appendingPathComponent("esp-writer-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disks = MockESPDisks(
+          partitions: [
+            .init(
+              identifier: "disk0s5", storeIdentifier: "disk0", type: "EFI",
+              name: "EFI - OMARC", offsetBytes: 100, lengthBytes: 50)
+          ],
+          unmountFailuresRemaining: 2
+        )
+        let conf = try InstallConf(encrypt: true, lane: "stable", singleBoot: chosen)
+        XCTAssertThrowsError(
+          try InstallConfESPMountWriter(disks: disks, workingDirectory: root).write(
+            conf, storeIdentifier: "disk0", offsetBytes: 50, lengthBytes: 200)
+        ) { XCTAssertEqual($0 as? InstallConfESPError, .unmountFailed) }
+        let directory = disks.mountPoints[0].appendingPathComponent("omarchy")
+        XCTAssertEqual(
+          try Data(contentsOf: directory.appendingPathComponent("install.conf")),
+          conf.serializedData)
+        XCTAssertEqual(
+          try? Data(contentsOf: directory.appendingPathComponent("single-boot")),
+          chosen ? SingleBootChoice.document : nil)
+        XCTAssertEqual(
+          try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(),
+          chosen ? ["install.conf", "single-boot"] : ["install.conf"])
+      }
     }
 
     func testMountWriterReplacesAnExistingDocumentAtomically() throws {
