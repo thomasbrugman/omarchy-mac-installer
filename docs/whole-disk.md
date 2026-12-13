@@ -24,7 +24,7 @@ After a verified deletion Recovery writes `aurora/whole-disk/removed.json` on th
 
 ## Choosing it in the installer
 
-The installer in macOS can't remove macOS, so its Normal / Single boot choice on the plan review only records intent. For Single boot the privileged helper writes `omarchy/single-boot` (`format=1`, `single-boot=1`) next to `omarchy/install.conf`, in the same authenticated, plan-bound write. `install.conf` keeps its three lines, so first boot never sees the choice. A Normal install writes no such file and removes one an earlier attempt left.
+The installer in macOS can't remove macOS, so its choice between Alongside macOS and Single boot, a step shown before the plan, only records intent. For Single boot the privileged helper writes `omarchy/single-boot` (`format=1`, `single-boot=1`) next to `omarchy/install.conf`, in the same authenticated, plan-bound write. `install.conf` keeps its three lines, so first boot never sees the choice. A Normal install writes no such file and removes one an earlier attempt left.
 
 The file is a prompt, not a permission. When it is present, exact, and macOS has not been removed, Recovery's Restart button first asks whether to remove macOS now; agreeing opens the same flow as Utilities → Remove macOS…, with every check and the typed phrase. Declining restarts with macOS kept. If the file could not be written, is missing or is malformed, Recovery asks nothing and the menu item remains.
 

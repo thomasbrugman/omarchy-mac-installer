@@ -82,10 +82,13 @@
     public static let replanning = "Checking the new size…"
     /// A free-space plan leaves macOS its current size, so only a plan that
     /// shrinks macOS asks to approve a resize.
-    public static func planAcknowledgement(resizesMacOS: Bool) -> String {
-      resizesMacOS
-        ? "I have a current backup and approve the disk resize above."
-        : "I have a current backup and approve the disk layout above."
+    public static func planAcknowledgement(resizesMacOS: Bool, singleBoot: Bool = false)
+      -> String
+    {
+      let layout = resizesMacOS ? "disk resize" : "disk layout"
+      return singleBoot
+        ? "I have a current backup, approve the \(layout) above, and want Recovery to offer removing macOS."
+        : "I have a current backup and approve the \(layout) above."
     }
     public static let planInstall = "Install"
     public static let installHoldAcknowledgement = "Tick the backup box above to continue."
@@ -100,13 +103,19 @@
       "Disk encryption is off, and that choice was saved."
     public static let encryptionChoiceUnconfirmed =
       "Encryption was recorded, but the installer could not confirm the disk was unmounted."
-    public static let bootChoiceLabel = "Install as"
-    public static let bootChoiceNormal = "Normal (keep macOS)"
-    public static let bootChoiceSingle = "Single boot (remove macOS later)"
-    public static let singleBootHint =
-      "Nothing is removed now. Recovery offers to remove macOS after the install."
+    public static let bootChoiceHeadline = "How do you want to install Omarchy?"
+    public static let bootChoiceNormal = "Alongside macOS"
+    public static let bootChoiceNormalDetail =
+      "Keep macOS and add Omarchy next to it. You choose how to split the disk and pick a system at startup."
+    public static let bootChoiceSingle = "Single boot"
+    public static let bootChoiceSingleDetail =
+      "Make Omarchy the only system. It installs next to macOS first; Recovery then offers to remove macOS and give Omarchy the whole disk."
+    public static let bootChoiceNormalSummary = "Installing alongside macOS."
+    public static let bootChoiceSingleSummary =
+      "Single boot: Recovery offers to remove macOS after the install."
+    public static let bootChoiceChange = "Change"
     public static let singleBootNote =
-      "Nothing is removed now. After the install, Recovery asks for a recovery account and then offers to remove macOS and all its data, which can’t be undone. If it doesn’t offer it, choose Utilities → Remove macOS… there."
+      "Nothing is removed now. Removing macOS in Recovery deletes all its data and can’t be undone; the only way back is a full restore of the Mac. If Recovery doesn’t offer it, choose Utilities → Remove macOS… there."
     public static let prefetchPaused = "Download paused"
     public static let prefetchVerifying = "Verifying the download…"
     public static let prefetchVerified = "Download complete"

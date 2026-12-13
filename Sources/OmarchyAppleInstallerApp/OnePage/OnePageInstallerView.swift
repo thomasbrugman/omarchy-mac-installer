@@ -18,6 +18,9 @@ struct OnePageInstallerView: View {
   /// header names it instead of the most Omarchy could take.
   @State private var chosenOmarchyBytes: UInt64?
   @State private var relaunchResizeState: ResizeActivityMonitor.WatchedResizeState?
+  /// The plan review opens on the Normal / Single boot choice until the
+  /// person has continued past it; "Change" on the plan brings it back.
+  @State private var bootChoiceConfirmed = false
   /// Set while the native Recovery handoff is prepared before shutdown, and
   /// what to tell the owner if that or the shutdown request fails.
   @State private var preparingShutdown = false
@@ -124,7 +127,7 @@ struct OnePageInstallerView: View {
     case .existingInstallRefused: "existing:\(pendingRecoveryHandoff != nil)"
     case .preparingPlan: "preparing"
     case .planPrepared: "planPrepared"
-    case .planReview: "planReview"
+    case .planReview: bootChoiceConfirmed ? "planReview" : "bootChoice"
     case .awaitingInstall: "awaitingInstall"
     case .installing: "installing"
     case .awaitingRecovery: "awaitingRecovery"
@@ -268,6 +271,9 @@ struct OnePageInstallerView: View {
     case .preparingPlan(let update), .planPrepared(_, let update):
       DownloadPanel(update: update)
 
+    case .planReview where !bootChoiceConfirmed:
+      bootChoice
+
     case .planReview(let plan, let acknowledged):
       VStack(alignment: .leading, spacing: Space.s) {
         DiskSplitPanel(
@@ -291,7 +297,7 @@ struct OnePageInstallerView: View {
         } else {
           plainInstallCaution
         }
-        bootChoice
+        bootChoiceSummary(changeable: true)
       }
       if let notice = session.allocationNotice {
         CautionCallout(text: notice)
@@ -311,9 +317,7 @@ struct OnePageInstallerView: View {
         } else {
           plainInstallCaution
         }
-        if session.singleBoot {
-          CautionCallout(text: PlainLanguage.singleBootNote)
-        }
+        bootChoiceSummary(changeable: false)
       }
       if !helper.isReady {
         helperNote
@@ -389,6 +393,15 @@ struct OnePageInstallerView: View {
         .omarchyPrimaryButton()
         .keyboardShortcut(.defaultAction)
       }
+
+    case .planReview where !bootChoiceConfirmed:
+      Button {
+        bootChoiceConfirmed = true
+      } label: {
+        footerLabel(PlainLanguage.checkContinue)
+      }
+      .omarchyPrimaryButton()
+      .keyboardShortcut(.defaultAction)
 
     case .planReview:
       Button {
@@ -601,7 +614,8 @@ struct OnePageInstallerView: View {
   /// The tick and its text. Both are inert while a re-plan runs so a tick
   /// cannot land between the drag and the new plan.
   private func acknowledgement(_ acknowledged: Bool, resizesMacOS: Bool) -> some View {
-    let text = PlainLanguage.planAcknowledgement(resizesMacOS: resizesMacOS)
+    let text = PlainLanguage.planAcknowledgement(
+      resizesMacOS: resizesMacOS, singleBoot: session.singleBoot)
     return Toggle(
       isOn: Binding(get: { acknowledged }, set: { session.setAcknowledged($0) })
     ) {
@@ -624,27 +638,85 @@ struct OnePageInstallerView: View {
       .padding(.horizontal, Space.xs)
   }
 
-  /// Normal or Single boot. The installer runs in macOS and can't remove it,
-  /// so Single boot is only recorded here and carried out in Recovery.
+  /// Normal or Single boot, as its own step before the plan. The installer
+  /// runs in macOS and can't remove it, so Single boot is only recorded here
+  /// and carried out in Recovery.
   private var bootChoice: some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      Picker(
-        PlainLanguage.bootChoiceLabel,
-        selection: Binding(get: { session.singleBoot }, set: { session.setSingleBoot($0) })
-      ) {
-        Text(PlainLanguage.bootChoiceNormal).tag(false)
-        Text(PlainLanguage.bootChoiceSingle).tag(true)
+    VStack(alignment: .leading, spacing: Space.m) {
+      Text(PlainLanguage.bootChoiceHeadline)
+        .font(OmarchyTheme.heading)
+        .frame(maxWidth: .infinity, alignment: .center)
+      HStack(alignment: .top, spacing: Space.m) {
+        bootChoiceCard(
+          singleBoot: false, title: PlainLanguage.bootChoiceNormal,
+          detail: PlainLanguage.bootChoiceNormalDetail, systemImage: "rectangle.split.2x1")
+        bootChoiceCard(
+          singleBoot: true, title: PlainLanguage.bootChoiceSingle,
+          detail: PlainLanguage.bootChoiceSingleDetail, systemImage: "rectangle")
       }
-      .pickerStyle(.radioGroup)
-      .horizontalRadioGroupLayout()
-      .font(OmarchyTheme.detail)
-      .disabled(session.isBusy || session.isEditingSize)
-      // One line, so the acknowledgement below stays in view; the full
-      // caution is on the screen before Install.
-      if session.singleBoot {
-        Text(PlainLanguage.singleBootHint)
-          .omarchyHelpText()
+      .fixedSize(horizontal: false, vertical: true)
+      CautionCallout(text: PlainLanguage.singleBootNote)
+        .opacity(session.singleBoot ? 1 : 0)
+        .accessibilityHidden(!session.singleBoot)
+    }
+  }
+
+  private func bootChoiceCard(
+    singleBoot: Bool, title: String, detail: String, systemImage: String
+  ) -> some View {
+    let selected = session.singleBoot == singleBoot
+    return Button {
+      session.setSingleBoot(singleBoot)
+    } label: {
+      VStack(alignment: .leading, spacing: Space.s) {
+        HStack(spacing: Space.s) {
+          Image(systemName: systemImage)
+            .foregroundStyle(OmarchyTheme.accent)
+            .accessibilityHidden(true)
+          Text(title).font(OmarchyTheme.heading)
+          Spacer(minLength: 0)
+          Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .foregroundStyle(selected ? OmarchyTheme.accent : OmarchyTheme.separator)
+            .accessibilityHidden(true)
+        }
+        Text(detail)
+          .font(OmarchyTheme.detail)
+          .foregroundStyle(OmarchyTheme.secondaryText)
+          .multilineTextAlignment(.leading)
           .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+      }
+      .padding(Space.l)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(
+        RoundedRectangle(cornerRadius: OmarchyTheme.cardRadius, style: .continuous)
+          .fill(OmarchyTheme.card)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: OmarchyTheme.cardRadius, style: .continuous)
+          .strokeBorder(
+            selected ? OmarchyTheme.accent : OmarchyTheme.separator, lineWidth: selected ? 2 : 1)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: OmarchyTheme.cardRadius, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .disabled(session.isBusy)
+    .accessibilityAddTraits(selected ? [.isSelected] : [])
+  }
+
+  /// The choice in one line on the plan, with the way back to change it.
+  private func bootChoiceSummary(changeable: Bool) -> some View {
+    HStack(spacing: Space.s) {
+      Text(
+        session.singleBoot
+          ? PlainLanguage.bootChoiceSingleSummary : PlainLanguage.bootChoiceNormalSummary
+      )
+      .omarchyHelpText()
+      if changeable {
+        Button(PlainLanguage.bootChoiceChange) { bootChoiceConfirmed = false }
+          .buttonStyle(.link)
+          .font(OmarchyTheme.caption)
+          .disabled(session.isBusy || session.isEditingSize)
       }
     }
     .padding(.horizontal, Space.xs)

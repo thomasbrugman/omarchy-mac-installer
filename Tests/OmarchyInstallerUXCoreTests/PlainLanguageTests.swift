@@ -567,6 +567,10 @@
     func testPlanAcknowledgementOnlyMentionsAResizeWhenMacOSShrinks() {
       XCTAssertTrue(PlainLanguage.planAcknowledgement(resizesMacOS: true).contains("resize"))
       XCTAssertFalse(PlainLanguage.planAcknowledgement(resizesMacOS: false).contains("resize"))
+      XCTAssertTrue(
+        PlainLanguage.planAcknowledgement(resizesMacOS: true, singleBoot: true)
+          .contains("removing macOS"))
+      XCTAssertFalse(PlainLanguage.planAcknowledgement(resizesMacOS: true).contains("macOS"))
       XCTAssertTrue(PlainLanguage.planAcknowledgement(resizesMacOS: false).contains("backup"))
     }
 
