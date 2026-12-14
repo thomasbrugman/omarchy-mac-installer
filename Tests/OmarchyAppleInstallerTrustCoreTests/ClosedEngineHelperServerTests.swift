@@ -2,26 +2,32 @@
   import CryptoKit
   import Darwin
   import Foundation
+  import RecoveryAccountCore
   import XCTest
 
   @testable import OmarchyAppleInstallerTrustCore
 
   final class ClosedEngineHelperServerTests: XCTestCase {
-    func testAccountMutationsCannotBeRequestedThroughHelper() async throws {
+    func testAccountCreationIsForbiddenAndFinalizationRequiresAnInspectionTicket() async throws {
       let fixture = try makeFixture()
       defer { try? FileManager.default.removeItem(at: fixture.root) }
       let server = ClosedEngineHelperServer(
         workingDirectory: fixture.destination,
         executor: RecordingHandoffExecutor(result: fixture.transcript),
         credentialValidator: AcceptingMachineOwnerCredentialValidator())
-      for action in ["prepare", "finalize"] {
-        do {
-          _ = try await server.recoveryAccount(
-            action: action, ticket: "", username: "owner", password: Data("password".utf8))
-          XCTFail("The macOS helper must not create or promote Recovery accounts")
-        } catch {
-          XCTAssertEqual(error as? ClosedEngineHelperError, .invalidOperation)
-        }
+      await assertThrowsErrorAsync(
+        try await server.recoveryAccount(
+          action: "prepare", ticket: "", username: "owner", password: Data("password".utf8))
+      ) { error in
+        XCTAssertEqual(error as? ClosedEngineHelperError, .invalidOperation)
+      }
+      await assertThrowsErrorAsync(
+        try await server.recoveryAccount(
+          action: "finalize", ticket: "", username: "owner", password: Data("password".utf8))
+      ) { error in
+        XCTAssertEqual(
+          (error as? AccountSetupFailure)?.message,
+          "The account target changed or expired. Reopen this installer to inspect it again.")
       }
     }
 
