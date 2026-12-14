@@ -636,6 +636,16 @@ enum RecoveryActions {
     try recoveryOnly()
     _ = try installed()
     try RecoveryVersionMetadata.showForStartupDisk(system: volume)
+    // Best effort: without it the way back is the Terminal command.
+    do {
+      if try rearmLauncherForSingleBoot() {
+        InstallerLog.shared.append(
+          "Single boot: Recovery opens Omarchy Installer on the next visit.")
+      }
+    } catch {
+      InstallerLog.shared.append(
+        "Single boot: could not re-arm the Recovery launcher: " + error.localizedDescription)
+    }
     let application = URL(fileURLWithPath: "/System/Applications/Utilities/Startup Disk.app")
     try check(
       FileManager.default.fileExists(atPath: application.path),

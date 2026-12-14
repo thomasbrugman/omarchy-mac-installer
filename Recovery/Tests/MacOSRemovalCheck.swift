@@ -532,6 +532,15 @@ import Foundation
     let ownerFirst = MacOSRemoval.singleBootOwnerFirst(volume: "Omarchy")
     precondition(ownerFirst.contains("hold the power button"))
     precondition(ownerFirst.contains("“/Volumes/Omarchy/aura”"))
+    // The launcher is only put back for a pending Single boot with an unfinished account.
+    for phase in ["prepared", "awaiting-ownership"] {
+      precondition(
+        MacOSRemoval.rearmsLauncher(singleBootPending: true, accountPhase: phase)
+          == MacOSRemoval.isEnabled)
+      precondition(!MacOSRemoval.rearmsLauncher(singleBootPending: false, accountPhase: phase))
+    }
+    precondition(!MacOSRemoval.rearmsLauncher(singleBootPending: true, accountPhase: "finalized"))
+    precondition(!MacOSRemoval.rearmsLauncher(singleBootPending: true, accountPhase: nil))
     precondition(MacOSRemoval.confirms("remove macos and all its data"))
     precondition(MacOSRemoval.confirms("  remove macos and all its data "))
     for wrong in [

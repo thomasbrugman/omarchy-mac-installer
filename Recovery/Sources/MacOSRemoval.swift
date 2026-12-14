@@ -241,12 +241,20 @@ enum MacOSRemoval {
     guard isEnabled, pending else { return .nothing }
     return ownerReady ? .offerRemoval : .ownerFirst
   }
+  /// Startup Disk's authorization restarts the Mac before the account is
+  /// finished, and by then Recovery opens no app by itself. For a pending
+  /// Single boot the launcher marker is put back so the next visit opens this
+  /// app; finishing the account removes it again.
+  static func rearmsLauncher(singleBootPending: Bool, accountPhase: String?) -> Bool {
+    guard isEnabled, singleBootPending, let accountPhase else { return false }
+    return accountPhase != "finalized"
+  }
   static let singleBootOffer =
     "Omarchy is installed and macOS is still here. Remove macOS now to keep only Omarchy? You’ll see exactly what is deleted and confirm with a phrase and your recovery account’s password. You can also do this later from Utilities → Remove macOS…."
   /// The account is only finished when this app opens again after Startup
-  /// Disk's restart, and Recovery does not open it by itself by then.
+  /// Disk's restart.
   static func singleBootOwnerFirst(volume: String) -> String {
-    "Removing macOS needs a recovery account for Omarchy first. Create it now and authorize it in Startup Disk; the Mac then restarts into Omarchy. To remove macOS after that: shut down, hold the power button, choose Options and sign in with your macOS account, then open Utilities → Terminal and run “/Volumes/\(volume)/aura”. Omarchy Installer finishes the account and offers the removal."
+    "Removing macOS needs a recovery account for Omarchy first. Create it now and authorize it in Startup Disk; the Mac then restarts into Omarchy. To remove macOS after that: shut down, hold the power button and choose Options. Omarchy Installer opens again, finishes the account and offers the removal. If it doesn’t open, sign in with your macOS account, open Utilities → Terminal and run “/Volumes/\(volume)/aura”."
   }
 
   /// What the owner is told before typing the phrase, in the CLI and the app.

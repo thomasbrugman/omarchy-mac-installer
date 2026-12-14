@@ -22,6 +22,29 @@ extension RecoveryActions {
         atPath: volume.appendingPathComponent(claimRecordPath).path)
   }
 
+  /// Put the launcher marker back from its kept copy when a pending Single
+  /// boot still has an unfinished account. Returns whether it is armed.
+  @discardableResult
+  static func rearmLauncherForSingleBoot() throws -> Bool {
+    let pending = singleBootPending()
+    let phase = pending ? try recoveryAccount()?.phase : nil
+    guard MacOSRemoval.rearmsLauncher(singleBootPending: pending, accountPhase: phase) else {
+      return false
+    }
+    let marker = volume.appendingPathComponent(".IAPhysicalMedia")
+    let kept = volume.appendingPathComponent("IAPhysicalMedia-disabled.plist")
+    if FileManager.default.fileExists(atPath: marker.path) { return true }
+    let bytes = try RecoveryAccountInstaller.protectedRead(kept, limit: 65536)
+    guard
+      let launch = try PropertyListSerialization.propertyList(from: bytes, format: nil)
+        as? [String: Any], launch["AppName"] as? String == "Omarchy Installer.app"
+    else { throw RecoveryFailure(message: "The Recovery launcher belongs to another application.") }
+    try run("/sbin/mount", ["-u", "-w", volume.path])
+    try RecoveryFileTransaction.write(bytes, to: marker)
+    try RecoveryFileTransaction.flushDirectory(volume)
+    return true
+  }
+
   /// Read-only: what to do about a Single boot choice right now.
   static func singleBootStep() -> MacOSRemoval.SingleBootStep {
     let pending = singleBootPending()
