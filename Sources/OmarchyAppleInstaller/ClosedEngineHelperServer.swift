@@ -270,7 +270,7 @@
         guard approved.authorizesFinalization(of: observed), let owner = observed.pendingOwner
         else {
           throw AccountSetupFailure(
-            "The recovery account or its ownership changed. Reopen Omarchy Installer to check again."
+            "The recovery account or its ownership changed. Reopen this installer to check again."
           )
         }
         let record = try await Task.detached {

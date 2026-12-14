@@ -607,7 +607,7 @@ struct OnePageInstallerView: View {
   private var finishRecoveryAccountControls: some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text(
-        "After authorizing your Recovery account in Startup Disk, boot macOS and open Omarchy Installer to finish here before returning to Omarchy Recovery."
+        "After authorizing your Recovery account in Startup Disk, boot macOS and finish here in the installer before returning to Omarchy Recovery."
       )
       .omarchyHelpText()
       .fixedSize(horizontal: false, vertical: true)
