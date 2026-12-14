@@ -33,8 +33,10 @@ import RecoveryAccountCore
       fatalError("wrong password accepted")
     } catch is AccountSetupFailure {}
     let pending = try RecoveryAccountInstaller.finalize(target, password: password)
-    guard ["prepared", "awaiting-ownership"].contains(pending.phase) else {
-      fatalError("ownership invented")
+    guard pending.phase == "awaiting-ownership",
+      try RecoveryAccountInstaller.inspect(target) == pending
+    else {
+      fatalError("pending Startup Disk handoff did not persist")
     }
     do {
       _ = try RecoveryAccountInstaller.finalize(

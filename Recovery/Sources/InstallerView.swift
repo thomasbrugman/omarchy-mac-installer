@@ -175,7 +175,8 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
 
   private var completionAction: CompletionAction {
     CompletionAction.current(
-      modifiers: heldModifiers, accountAvailable: model.canShowRecoveryAccountForm)
+      modifiers: heldModifiers, accountAvailable: model.canShowRecoveryAccountForm,
+      needsAuthorization: model.accountNeedsAuthorization)
   }
 
   private func refresh() {
@@ -223,7 +224,8 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
       let title = action.title
       if restart.title != title { restart.title = title }
       restart.action =
-        action == .restart ? #selector(restartPressed) : #selector(showRecoveryAccountForm(_:))
+        action == .createRecoveryAccount
+        ? #selector(showRecoveryAccountForm(_:)) : #selector(restartPressed)
     }
     debugButton?.title = model.debugEnabled ? "Disable Debug" : "Enable Debug"
     proxyButton?.title = model.proxyEnabled ? "Disable Proxy" : "Enable Proxy"
@@ -415,15 +417,13 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
   private func buildComplete() {
     let stack = vertical(spacing: 13)
     if model.accountNeedsAuthorization {
-      stack.addArrangedSubview(
-        label(
-          "Select “" + RecoveryActions.volumeName
-            + "”, click “Restart…”, then “Authorize Users…”.",
-          size: 12))
-      stack.addArrangedSubview(
-        label(
-          "Enter the credentials for your macOS account and the recovery account you just created.",
-          size: 12))
+      for (index, step) in CompletionAction.startupDiskSteps(volumeName: RecoveryActions.volumeName)
+        .enumerated()
+      {
+        let instruction = label("\(index + 1). \(step)", size: 12)
+        instruction.preferredMaxLayoutWidth = 500
+        stack.addArrangedSubview(instruction)
+      }
     } else {
       stack.addArrangedSubview(label("Restart to start using Omarchy.", size: 14))
     }

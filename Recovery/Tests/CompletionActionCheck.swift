@@ -21,5 +21,17 @@ import AppKit
     precondition(CompletionAction.restart.title == "Restart")
     precondition(CompletionAction.createRecoveryAccount.title == "Create Recovery Account")
     print("PASS completion action: Shift alone turns Restart into Create Recovery Account")
+    for modifiers: NSEvent.ModifierFlags in [[], .shift] {
+      precondition(
+        CompletionAction.current(
+          modifiers: modifiers, accountAvailable: true, needsAuthorization: true)
+          == .openStartupDisk)
+    }
+    precondition(CompletionAction.openStartupDisk.title == "Open Startup Disk")
+    let steps = CompletionAction.startupDiskSteps(volumeName: "Omarchy Test")
+    precondition(steps.count == 3 && steps[0].contains("Omarchy Test"))
+    precondition(steps[1].contains("restarts") && steps[1].contains("select your macOS disk"))
+    precondition(steps[2].contains("Finish Recovery Account") && steps[2].contains("password"))
+    print("PASS account handoff: open Startup Disk, return to macOS, finish Recovery account")
   }
 }

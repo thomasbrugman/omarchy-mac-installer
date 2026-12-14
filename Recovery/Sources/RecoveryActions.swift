@@ -776,7 +776,7 @@ enum RecoveryActions {
   }
 
   static func createRecoveryAccount(username: String, password: Data) throws
-    -> RecoveryBlessProbe.Outcome
+    -> RecoveryAccountRecord
   {
     try requireEnrollmentEnvironment()
     let target = try accountTarget()
@@ -784,26 +784,7 @@ enum RecoveryActions {
     _ = try RecoveryAccountInstaller.prepare(target, username: username, password: password)
     // Startup Disk can leave a matching APFS credential before ownership is
     // granted. Reconcile that proven credential before sending the user back.
-    // With no credential yet, finalize leaves the prepared account unchanged.
-    let record = try RecoveryAccountInstaller.finalize(target, password: password)
-    let system = volume
-    return try RecoveryBlessProbe.perform(
-      record, system: system, password: password,
-      users: { try RecoveryAccountInstaller.users(target) },
-      verifySystem: {
-        try verifyVolume()
-        try check(
-          volume == system && systemUUID == target.systemUUID && groupUUID == target.groupUUID,
-          "The recovery account startup volume changed.")
-      },
-      run: { try AccountNativeCommand.run($0, $1, input: $2, timeout: $3) },
-      finalize: { try RecoveryAccountInstaller.finalize(target, password: password) },
-      log: { message in
-        InstallerLog.shared.append(message)
-        do { try RecoveryBlessProbeLog.append(message, system: system) } catch {
-          InstallerLog.shared.append("Could not persist Recovery bless diagnostics.")
-        }
-      })
+    return try RecoveryAccountInstaller.finalize(target, password: password)
   }
 }
 

@@ -142,8 +142,7 @@ final class InstallerModel {
     }
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let outcome = try RecoveryActions.createRecoveryAccount(username: name, password: secret)
-        let record = outcome.record
+        let record = try RecoveryActions.createRecoveryAccount(username: name, password: secret)
         InstallerLog.shared.append(
           record.phase == "finalized"
             ? "Recovery account ownership and metadata verified."
@@ -154,9 +153,6 @@ final class InstallerModel {
           self.accountNeedsAuthorization = record.phase != "finalized"
           self.accountOffered = false
           self.stage = .complete
-          if outcome.restartDirectly {
-            self.finishSetup(allowStartupDisk: false)
-          }
         }
       } catch {
         InstallerLog.shared.append(
@@ -467,7 +463,7 @@ final class InstallerModel {
     }
   }
 
-  func finishSetup(allowStartupDisk: Bool = true) {
+  func finishSetup() {
     guard !checkingEnvironment else { return }
     if !accountNeedsAuthorization {
       if RecoveryActions.isPreview {
@@ -478,7 +474,7 @@ final class InstallerModel {
       restartingCompletedSetup = true
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          if allowStartupDisk, try !RecoveryActions.targetIsDefaultBoot() {
+          if try !RecoveryActions.targetIsDefaultBoot() {
             InstallerLog.shared.append(
               "This installation is not the startup disk. Opening Startup Disk.")
             DispatchQueue.main.async {
@@ -500,8 +496,9 @@ final class InstallerModel {
     }
     if RecoveryActions.isPreview {
       previewNotice = (
-        "Choose your startup disk",
-        "In Recovery, this opens Startup Disk. Select \(RecoveryActions.volumeName), click Restart, and authorize your recovery account when asked."
+        "Startup Disk (preview)",
+        CompletionAction.startupDiskSteps(volumeName: RecoveryActions.volumeName).joined(
+          separator: "\n\n")
       )
       return
     }

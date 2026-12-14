@@ -759,7 +759,13 @@ public enum RecoveryAccountInstaller {
       let crypto = candidates.first(where: {
         ($0["APFSCryptoUserUUID"] as? String)?.uppercased() == record.generatedUID
       })
-    else { return record }
+    else {
+      if record.phase == "prepared" {
+        record.phase = "awaiting-ownership"
+        try save(record, ctx)
+      }
+      return record
+    }
     let backup = ctx.state.deletingLastPathComponent().appendingPathComponent(
       "finalize-" + UUID().uuidString)
     let transaction = try RecoveryFileTransaction(
