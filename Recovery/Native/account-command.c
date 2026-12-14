@@ -109,6 +109,10 @@ int omarchy_account_command(const char *path, const char *const *arguments,
         }
     }
     if (failure) {
+        kill(-child, SIGTERM);
+        if (!exited) kill(child, SIGTERM);
+        struct timespec grace = {0, 200000000};
+        while (nanosleep(&grace, &grace) < 0 && errno == EINTR) {}
         kill(-child, SIGKILL);
         if (!exited) {
             kill(child, SIGKILL);

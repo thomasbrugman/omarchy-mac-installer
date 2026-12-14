@@ -900,7 +900,7 @@ public enum RecoveryAccountInstaller {
   ) {
     do {
       let ctx = try context(target, writable: true)
-      try RecoveryPrebootPublication(context: ctx).resume()
+      try RecoveryPrebootPublication(context: ctx).resume(log: log)
     } catch {
       log(
         "Interrupted Recovery Preboot publication could not be restored: \(error.localizedDescription)"

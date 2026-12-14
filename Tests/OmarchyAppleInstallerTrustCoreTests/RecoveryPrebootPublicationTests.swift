@@ -11,7 +11,9 @@
       let record: RecoveryAccountRecord
       var publication: RecoveryPrebootPublication { .init(context: context) }
       var group: URL { context.preboot.appendingPathComponent(record.target.groupUUID) }
-      var cache: URL { group.appendingPathComponent("System/cache") }
+      var cache: URL {
+        group.appendingPathComponent("System/Library/Caches/com.apple.corestorage/cache")
+      }
       var marker: URL { context.system.appendingPathComponent(".IAPhysicalMedia") }
       var pointer: URL {
         context.system.appendingPathComponent(RecoveryAccountInstaller.pointerRelativePath)
@@ -122,7 +124,7 @@
       }
     }
 
-    func testNativeCommandErrorRestoresWholeGroupIncludingFlagsAndExtendedAttributes() throws {
+    func testNativeCommandErrorRestoresWriteSetIncludingFlagsAndExtendedAttributes() throws {
       try fixture { f in
         let attrs = Data("fixture extended attribute".utf8)
         XCTAssertEqual(
@@ -152,8 +154,11 @@
 
     func testOutsideChangeOrNativeTokenRollsBackTheTargetGroup() throws {
       try fixture { f in
-        for path in [f.other, f.context.metadata.appendingPathComponent("secureaccesstoken.plist")]
-        {
+        let outside = f.group.appendingPathComponent("System/unexpected")
+        for path in [
+          f.other, outside,
+          f.context.metadata.appendingPathComponent("secureaccesstoken.plist"),
+        ] {
           XCTAssertThrowsError(
             try f.publish {
               try f.output()
@@ -181,7 +186,7 @@
       }
     }
 
-    func testInterruptedJournalRestoresWholeGroupAndLauncherOnResume() throws {
+    func testInterruptedJournalRestoresWriteSetAndLauncherOnResume() throws {
       try fixture { f in
         // Preserve the durable journal by making rollback temporarily impossible.
         var snapshot: URL?
@@ -193,11 +198,14 @@
               try f.output()
               try f.original.write(to: f.marker)
               let fm = FileManager.default
-              snapshot = try XCTUnwrap(
-                fm.contentsOfDirectory(
-                  at: f.context.preboot, includingPropertiesForKeys: nil
-                ).first { $0.lastPathComponent.hasPrefix(".omarchy-preboot-") })
-              displaced = f.context.preboot.appendingPathComponent("displaced")
+              let state = f.context.state.deletingLastPathComponent()
+              let backup = try XCTUnwrap(
+                fm.contentsOfDirectory(at: state, includingPropertiesForKeys: nil)
+                  .first {
+                    $0.hasDirectoryPath && $0.lastPathComponent.hasPrefix("preboot-publication-")
+                  })
+              snapshot = backup.appendingPathComponent("write-set")
+              displaced = state.appendingPathComponent("displaced")
               try fm.moveItem(at: XCTUnwrap(snapshot), to: XCTUnwrap(displaced))
               throw AccountSetupFailure("fixture interruption")
             }, save: f.save, read: { path, _ in try Data(contentsOf: path) }))
@@ -205,6 +213,151 @@
         try f.publication.resume()
         try f.assertRestored()
         try f.publication.resume()
+      }
+    }
+
+    func testOrphanCleanupOnlyRemovesOwnedUUIDDirectoriesWithoutAJournal() throws {
+      try fixture { f in
+        let fm = FileManager.default
+        let id = UUID().uuidString
+        let state = f.context.state.deletingLastPathComponent()
+        let orphan = f.context.preboot.appendingPathComponent(".omarchy-preboot-" + id)
+        let stale = state.appendingPathComponent("preboot-publication-" + id)
+        let wrong = f.context.preboot.appendingPathComponent(".omarchy-preboot-not-a-uuid")
+        let symbolic = f.context.preboot.appendingPathComponent(
+          ".omarchy-preboot-" + UUID().uuidString)
+        let pending = state.appendingPathComponent("preboot-publication.pending.json")
+        for url in [orphan, stale, wrong] {
+          try fm.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+        try fm.createSymbolicLink(at: symbolic, withDestinationURL: wrong)
+        let journal: [String: Any] = [
+          "target": try JSONSerialization.jsonObject(with: JSONEncoder().encode(f.record.target)),
+          "id": id, "phase": "ready", "files": [f.marker, f.context.state, f.pointer].map(\.path),
+        ]
+        try RecoveryFileTransaction.write(
+          JSONSerialization.data(withJSONObject: journal), to: pending)
+        XCTAssertThrowsError(try f.publication.resume())
+        XCTAssertTrue(fm.fileExists(atPath: orphan.path))
+        XCTAssertTrue(fm.fileExists(atPath: stale.path))
+        try fm.removeItem(at: pending)
+        try f.publication.resume()
+        XCTAssertFalse(fm.fileExists(atPath: orphan.path))
+        XCTAssertFalse(fm.fileExists(atPath: stale.path))
+        XCTAssertTrue(fm.fileExists(atPath: wrong.path))
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: symbolic.path), wrong.path)
+      }
+    }
+
+    func testRollbackRemovesNewWriteScopesAndParents() throws {
+      try fixture { f in
+        let system = f.group.appendingPathComponent("System")
+        let cache = f.cache.deletingLastPathComponent()
+        let fm = FileManager.default
+        try fm.removeItem(at: system)
+        try XCTAssertThrowsError(
+          f.publish {
+            try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+            try f.original.write(to: cache.appendingPathComponent("EncryptedRoot.plist.wipekey"))
+            try f.original.write(to: f.other)
+          })
+        XCTAssertFalse(fm.fileExists(atPath: system.path))
+      }
+    }
+
+    func testResumesLegacyFullGroupJournalBeforeAndAfterDirectorySwap() throws {
+      for alreadySwapped in [false, true] {
+        try fixture { f in
+          let fm = FileManager.default
+          let id = UUID().uuidString
+          let snapshot = f.context.preboot.appendingPathComponent(".omarchy-preboot-" + id)
+          let state = f.context.state.deletingLastPathComponent()
+          let rollback = state.appendingPathComponent("preboot-publication-" + id)
+          let pending = state.appendingPathComponent("preboot-publication.pending.json")
+          let files = [f.marker, f.context.state, f.pointer]
+          _ = try RecoveryFileTransaction(directory: rollback, files: files)
+          let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW)
+          XCTAssertEqual(copyfile(f.group.path, snapshot.path, nil, flags), 0)
+          // Recreate TEST-5's root-first, lexicographic depth-first content manifest.
+          func entries(_ url: URL, relative: String = "") throws -> [[String: Any]] {
+            var status = stat()
+            XCTAssertEqual(lstat(url.path, &status), 0)
+            var entry: [String: Any] = [
+              "path": relative, "mode": status.st_mode, "uid": status.st_uid, "gid": status.st_gid,
+              "flags": status.st_flags, "attributes": [String: String](),
+            ]
+            if status.st_mode & S_IFMT == S_IFREG {
+              entry["contents"] = RecoveryDigest.sha256(try Data(contentsOf: url))
+              return [entry]
+            }
+            return [entry]
+              + (try fm.contentsOfDirectory(atPath: url.path).sorted().flatMap {
+                try entries(
+                  url.appendingPathComponent($0),
+                  relative: relative.isEmpty ? $0 : relative + "/" + $0)
+              })
+          }
+          let original = try RecoveryDigest.sha256(
+            JSONSerialization.data(withJSONObject: entries(snapshot), options: [.sortedKeys]))
+          let journal: [String: Any] = [
+            "target": try JSONSerialization.jsonObject(with: JSONEncoder().encode(f.record.target)),
+            "id": id, "original": original, "files": files.map(\.path),
+          ]
+          try RecoveryFileTransaction.write(
+            JSONSerialization.data(withJSONObject: journal), to: pending)
+          try f.output()
+          try f.original.write(to: f.marker)
+          if alreadySwapped {
+            XCTAssertEqual(
+              renameatx_np(AT_FDCWD, snapshot.path, AT_FDCWD, f.group.path, UInt32(RENAME_SWAP)), 0)
+          }
+          try f.publication.resume()
+          try f.assertRestored()
+          XCTAssertFalse(fm.fileExists(atPath: pending.path))
+          XCTAssertFalse(fm.fileExists(atPath: snapshot.path))
+        }
+      }
+    }
+
+    func testLargeUnrelatedSparseFileDoesNotScalePublicationCost() throws {
+      try fixture { f in
+        let fm = FileManager.default
+        try fm.removeItem(at: f.other)
+        try fm.createDirectory(at: f.other, withIntermediateDirectories: false)
+        let unrelated = f.other.appendingPathComponent("cache")
+        try Data().write(to: unrelated)
+        for index in 0..<512 {
+          try Data().write(to: f.other.appendingPathComponent(String(index)))
+        }
+        func publish(size: UInt64) throws -> TimeInterval {
+          let handle = try FileHandle(forWritingTo: unrelated)
+          try handle.truncate(atOffset: size)
+          try handle.close()
+          let start = ProcessInfo.processInfo.systemUptime
+          XCTAssertEqual(try f.publish { try f.output() }.prebootPublished, true)
+          return ProcessInfo.processInfo.systemUptime - start
+        }
+        let small = try publish(size: 1)
+        let large = try publish(size: 2 << 30)
+        print("Preboot sparse sibling timing: small=\(small)s, 2 GiB=\(large)s")
+        XCTAssertLessThan(large, max(3, small * 5))
+      }
+    }
+
+    func testManifestLimitsAbortBeforeUpdate() throws {
+      try fixture { f in
+        for publication in [
+          RecoveryPrebootPublication(context: f.context, maxEntries: 1),
+          RecoveryPrebootPublication(context: f.context, scanSeconds: 0),
+        ] {
+          XCTAssertThrowsError(
+            try publication.publish(
+              f.record, users: { f.matching },
+              update: {
+                XCTFail("Update ran after the manifest limit")
+              }, save: f.save, read: { path, _ in try Data(contentsOf: path) }))
+          try f.assertRestored()
+        }
       }
     }
   }

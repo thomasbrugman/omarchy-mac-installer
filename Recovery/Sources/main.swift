@@ -58,7 +58,7 @@ final class InstallerModel {
   }
 
   var canCreateAccount: Bool {
-    !creatingAccount && !restartingWithoutAccount && !checkingEnvironment
+    stage == .account && !creatingAccount && !restartingWithoutAccount && !checkingEnvironment
       && RecoveryAccountInstaller.validName(accountUsername)
       && !accountPassword.isEmpty && accountPassword == accountConfirmation
       && (try? RecoveryAccountInstaller.validatePassword(Data(accountPassword.utf8))) != nil
@@ -129,9 +129,9 @@ final class InstallerModel {
     guard canCreateAccount else { return }
     let name = accountUsername
     let secret = Data(accountPassword.utf8)
+    creatingAccount = true
     accountPassword = ""
     accountConfirmation = ""
-    creatingAccount = true
     if RecoveryActions.isPreview {
       creatingAccount = false
       accountAlreadyStarted = true
@@ -509,18 +509,30 @@ final class InstallerModel {
       environmentIssue = .notRecovery
       return
     }
-    do {
-      let application = try RecoveryActions.prepareStartupDiskHandoff()
-      awaitingStartupDiskReturn = true
-      NSWorkspace.shared.openApplication(at: application, configuration: .init()) { _, error in
-        if let error {
-          DispatchQueue.main.async {
-            self.awaitingStartupDiskReturn = false
-            self.failure = error.localizedDescription
+    guard !restartingCompletedSetup, !awaitingStartupDiskReturn else { return }
+    restartingCompletedSetup = true
+    DispatchQueue.global(qos: .userInitiated).async {
+      do {
+        let application = try RecoveryActions.prepareStartupDiskHandoff()
+        DispatchQueue.main.async {
+          self.awaitingStartupDiskReturn = true
+          self.restartingCompletedSetup = false
+          NSWorkspace.shared.openApplication(at: application, configuration: .init()) { _, error in
+            if let error {
+              DispatchQueue.main.async {
+                self.awaitingStartupDiskReturn = false
+                self.failure = error.localizedDescription
+              }
+            }
           }
         }
+      } catch {
+        DispatchQueue.main.async {
+          self.restartingCompletedSetup = false
+          self.failure = error.localizedDescription
+        }
       }
-    } catch { failure = error.localizedDescription }
+    }
   }
 
   func reset() {

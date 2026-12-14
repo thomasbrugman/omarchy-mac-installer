@@ -447,6 +447,24 @@
       XCTAssertThrowsError(try AccountNativeCommand.run("/usr/bin/yes", [], timeout: 3))
     }
 
+    func testTimedOutCommandKillsAndReapsTermIgnoringProcess() throws {
+      let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: pidFile) }
+      let start = ProcessInfo.processInfo.systemUptime
+      XCTAssertThrowsError(
+        try AccountNativeCommand.run(
+          "/bin/sh",
+          ["-c", "trap '' TERM; echo $$ > \"$1\"; while :; do sleep 10; done", "sh", pidFile.path],
+          timeout: 1))
+      XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 4)
+      let pid = try XCTUnwrap(
+        Int32(
+          String(contentsOf: pidFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+      XCTAssertEqual(kill(pid, 0), -1)
+      XCTAssertEqual(errno, ESRCH)
+    }
+
     func testCompletedCheckpointBindsTargetAndRejectsDamage() throws {
       let digest = String(repeating: "a", count: 64)
       let ids = ["apfs-target-prepared", "stub-and-esp-installed", "recovery-handoff-prepared"]

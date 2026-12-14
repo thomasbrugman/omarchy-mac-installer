@@ -22,6 +22,7 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
   private var accountPasswordField: NSSecureTextField?
   private var accountConfirmationField: NSSecureTextField?
   private var accountButton: NSButton?
+  private var accountProgress: NSProgressIndicator?
   private var skipButton: NSButton?
   private var issueShowing = false
   private var issueRepair = false
@@ -231,6 +232,14 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
       model.creatingAccount
       ? "Preparing…" : model.accountAlreadyStarted ? "Continue" : "Create Account"
     accountButton?.isEnabled = model.canCreateAccount
+    if let accountProgress, accountProgress.isHidden == model.creatingAccount {
+      accountProgress.isHidden = !model.creatingAccount
+      if model.creatingAccount {
+        accountProgress.startAnimation(nil)
+      } else {
+        accountProgress.stopAnimation(nil)
+      }
+    }
     if !model.accountOffered {
       skipButton?.title = model.restartingWithoutAccount ? "Restarting…" : "Skip, Restart Now"
     }
@@ -298,6 +307,7 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
     accountPasswordField = nil
     accountConfirmationField = nil
     accountButton = nil
+    accountProgress = nil
     skipButton = nil
     authorizationMessage = nil
     authorizationField = nil
@@ -469,7 +479,17 @@ final class InstallerView: NSViewController, NSTextFieldDelegate, NSMenuItemVali
     case .account:
       let account = RecoveryPrimaryButton(
         title: "Create Account", target: self, action: #selector(accountPressed))
-      center.addArrangedSubview(account)
+      let row = NSStackView()
+      row.orientation = .horizontal
+      let activity = NSProgressIndicator()
+      activity.style = .spinning
+      activity.controlSize = .small
+      activity.setAccessibilityLabel("Preparing Recovery account")
+      activity.isHidden = true
+      row.addArrangedSubview(activity)
+      row.addArrangedSubview(account)
+      center.addArrangedSubview(row)
+      accountProgress = activity
       accountButton = account
       let skip =
         model.accountOffered
