@@ -693,8 +693,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   private var checkingSingleBoot = false
   /// Single boot was chosen in the installer: before the first restart, offer
   /// Remove macOS once. Declining restarts with macOS kept; the menu item stays.
+  /// No offer while removal is switched off.
   private func offerSingleBoot(_ restart: @escaping () -> Void) {
-    guard !singleBootOffered, !RecoveryActions.isPreview, RecoveryActions.inRecovery,
+    guard MacOSRemoval.isEnabled, !singleBootOffered, !RecoveryActions.isPreview,
+      RecoveryActions.inRecovery,
       !macOSRemoval.running
     else { return restart() }
     guard !checkingSingleBoot else { return }
