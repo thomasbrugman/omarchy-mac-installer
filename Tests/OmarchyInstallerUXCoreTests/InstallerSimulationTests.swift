@@ -25,6 +25,7 @@
     func testSingleBootTakesTheSmallestSizeAndAlongsideGetsItsSizeBack() async {
       let session = InstallerSession(
         environment: InstallerSimulationEnvironment(scenario: .reserveColorPreview, delay: .zero))
+      session.offersSingleBoot = true
       await session.inspect()
       await session.continueToPlan()
       session.continueToPlanReview()

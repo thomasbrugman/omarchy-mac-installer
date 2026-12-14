@@ -2006,11 +2006,24 @@
       XCTAssertEqual(handoff.warning, PlainLanguage.encryptionChoiceNotRecorded)
     }
 
+    func testSingleBootIsNotOfferedWhileRemovingMacOSIsSwitchedOff() async throws {
+      XCTAssertFalse(InstallerSession.singleBootAvailable)
+      let session = InstallerSession(
+        environment: MockInstallerEnvironment(), allowsEncryption: true)
+      XCTAssertFalse(session.offersSingleBoot)
+      await session.inspect()
+      await session.continueToPlan()
+      session.continueToPlanReview()
+      session.setSingleBoot(true)
+      XCTAssertFalse(session.singleBoot)
+    }
+
     func testSingleBootChoiceReachesTheInstallAndClearsTheApproval() async throws {
       for chosen in [false, true] {
         let environment = MockInstallerEnvironment()
         environment.executeResults = [.success(MockInstallerEnvironment.recoveryCompletion)]
         let session = InstallerSession(environment: environment, allowsEncryption: true)
+        session.offersSingleBoot = true
         XCTAssertFalse(session.singleBoot)
         session.setSingleBoot(true)
         XCTAssertFalse(session.singleBoot, "the choice belongs to the plan review")

@@ -63,6 +63,11 @@
     /// Single boot: after the install, Recovery offers to remove macOS so
     /// Omarchy is the only system. The installer only records the choice.
     public private(set) var singleBoot = false
+    /// Whether the choice is shown at all. Off while Recovery's Remove macOS
+    /// is switched off (`MacOSRemoval.isEnabled`): Single boot would end with
+    /// a small Omarchy beside macOS and nothing to remove it.
+    public static let singleBootAvailable = false
+    public var offersSingleBoot = InstallerSession.singleBootAvailable
     /// The size the plan had before Single boot took its own.
     private var alongsideOmarchyBytes: UInt64?
     public private(set) var prefetchState: PayloadPrefetchState = .verified
@@ -468,7 +473,8 @@
 
     /// Changing the choice clears the tick: the approval names what was read.
     public func setSingleBoot(_ value: Bool) {
-      guard !isBusy, value != singleBoot, case .planReview(let plan, _) = phase else {
+      guard offersSingleBoot, !isBusy, value != singleBoot, case .planReview(let plan, _) = phase
+      else {
         return
       }
       singleBoot = value

@@ -20,7 +20,8 @@ struct OnePageInstallerView: View {
   @State private var relaunchResizeState: ResizeActivityMonitor.WatchedResizeState?
   /// The plan review opens on the Normal / Single boot choice until the
   /// person has continued past it; "Change" on the plan brings it back.
-  @State private var bootChoiceConfirmed = false
+  /// A build that doesn't offer Single boot never shows the choice.
+  @State private var bootChoiceConfirmed = !InstallerSession.singleBootAvailable
   /// Set while the native Recovery handoff is prepared before shutdown, and
   /// what to tell the owner if that or the shutdown request fails.
   @State private var preparingShutdown = false
@@ -298,7 +299,9 @@ struct OnePageInstallerView: View {
         } else {
           plainInstallCaution
         }
-        bootChoiceSummary(changeable: true)
+        if session.offersSingleBoot {
+          bootChoiceSummary(changeable: true)
+        }
       }
       if let notice = session.allocationNotice {
         CautionCallout(text: notice)
@@ -320,7 +323,9 @@ struct OnePageInstallerView: View {
         } else {
           plainInstallCaution
         }
-        bootChoiceSummary(changeable: false)
+        if session.offersSingleBoot {
+          bootChoiceSummary(changeable: false)
+        }
       }
       if !helper.isReady {
         helperNote
