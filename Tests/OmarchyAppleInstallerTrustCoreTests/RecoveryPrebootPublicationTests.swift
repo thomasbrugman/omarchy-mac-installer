@@ -2,6 +2,7 @@
   import Darwin
   import Foundation
   import XCTest
+  @testable import OmarchyAppleInstallerTrustCore
   @testable import RecoveryAccountCore
 
   final class RecoveryPrebootPublicationTests: XCTestCase {
@@ -81,11 +82,10 @@
       try fixture.save(fixture.record)
       try fixture.original.write(to: fixture.cache)
       try fixture.original.write(to: fixture.other)
-      try Data(
-        #"<?xml version="1.0"?><plist version="1.0"><dict><key>AppName</key><string>Omarchy Installer.app</string></dict></plist>"#
-          .utf8
-      )
-      .write(to: context.system.appendingPathComponent("IAPhysicalMedia-disabled.plist"))
+      try PropertyListSerialization.data(
+        fromPropertyList: ["AppName": InstallerProductIdentity.recoveryAppBundleName],
+        format: .xml, options: 0
+      ).write(to: context.system.appendingPathComponent("IAPhysicalMedia-disabled.plist"))
       try body(fixture)
     }
 
