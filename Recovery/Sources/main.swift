@@ -716,7 +716,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let alert = NSAlert()
         alert.messageText = "You chose Single boot"
         alert.informativeText =
-          ownerFirst ? MacOSRemoval.singleBootOwnerFirst : MacOSRemoval.singleBootOffer
+          ownerFirst
+          ? MacOSRemoval.singleBootOwnerFirst(volume: RecoveryActions.volumeName)
+          : MacOSRemoval.singleBootOffer
         alert.addButton(withTitle: ownerFirst ? "Create Recovery Account…" : "Remove macOS…")
         alert.addButton(withTitle: "Restart and Keep macOS")
         alert.addButton(withTitle: "Cancel")

@@ -117,7 +117,7 @@
     public static let singleBootSizeNote =
       "Omarchy starts at this size next to macOS and takes the whole disk once macOS is removed."
     public static let singleBootNote =
-      "Nothing is removed now. Removing macOS in Recovery deletes all its data and can’t be undone; the only way back is a full restore of the Mac. It takes a second visit to Recovery, after Omarchy’s recovery account is set up; if Recovery doesn’t offer it then, choose Utilities → Remove macOS… there."
+      "Nothing is removed now. Removing macOS in Recovery deletes all its data and can’t be undone; the only way back is a full restore of the Mac. It takes a second visit to Recovery, after Omarchy’s recovery account is set up; Recovery explains how."
     public static let prefetchPaused = "Download paused"
     public static let prefetchVerifying = "Verifying the download…"
     public static let prefetchVerified = "Download complete"

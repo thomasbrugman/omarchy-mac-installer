@@ -529,7 +529,9 @@ import Foundation
       MacOSRemoval.singleBootStep(pending: true, ownerReady: true)
         == (MacOSRemoval.isEnabled ? .offerRemoval : .nothing))
     precondition(MacOSRemoval.singleBootStep(pending: false, ownerReady: true) == .nothing)
-    precondition(MacOSRemoval.singleBootOwnerFirst.contains("hold the power button"))
+    let ownerFirst = MacOSRemoval.singleBootOwnerFirst(volume: "Omarchy")
+    precondition(ownerFirst.contains("hold the power button"))
+    precondition(ownerFirst.contains("“/Volumes/Omarchy/aura”"))
     precondition(MacOSRemoval.confirms("remove macos and all its data"))
     precondition(MacOSRemoval.confirms("  remove macos and all its data "))
     for wrong in [

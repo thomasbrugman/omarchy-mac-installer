@@ -243,8 +243,11 @@ enum MacOSRemoval {
   }
   static let singleBootOffer =
     "Omarchy is installed and macOS is still here. Remove macOS now to keep only Omarchy? You’ll see exactly what is deleted and confirm with a phrase and your recovery account’s password. You can also do this later from Utilities → Remove macOS…."
-  static let singleBootOwnerFirst =
-    "Removing macOS needs a recovery account for Omarchy first. Create it now and authorize it in Startup Disk; the Mac then restarts into Omarchy. To remove macOS after that, shut down, hold the power button, choose Options, and Recovery will offer it."
+  /// The account is only finished when this app opens again after Startup
+  /// Disk's restart, and Recovery does not open it by itself by then.
+  static func singleBootOwnerFirst(volume: String) -> String {
+    "Removing macOS needs a recovery account for Omarchy first. Create it now and authorize it in Startup Disk; the Mac then restarts into Omarchy. To remove macOS after that: shut down, hold the power button, choose Options and sign in with your macOS account, then open Utilities → Terminal and run “/Volumes/\(volume)/aura”. Omarchy Installer finishes the account and offers the removal."
+  }
 
   /// What the owner is told before typing the phrase, in the CLI and the app.
   static func consequences(owner: String) -> String {
