@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -249,11 +248,7 @@ struct RecoveryPrebootPublication {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw AccountSetupFailure("Could not read Preboot metadata.") }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var hash = SHA256()
-        while let bytes = try handle.read(upToCount: 1 << 20), !bytes.isEmpty {
-          hash.update(data: bytes)
-        }
-        contents = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        contents = try RecoveryDigest.sha256 { try handle.read(upToCount: 1 << 20) }
       case S_IFDIR:
         contents = nil
       default:
