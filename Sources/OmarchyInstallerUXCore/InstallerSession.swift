@@ -111,6 +111,10 @@
     /// Recovery finished this installation; only the optional recovery
     /// account was skipped, so it is installed rather than waiting.
     public var recoveryAccountDeferred: Bool { recoveryAccount?.accountDeferred == true }
+    public var canFinishRecoveryAccountInMacOS: Bool {
+      guard case .existingInstallRefused = phase else { return false }
+      return recoveryAccount?.canFinishInMacOS == true
+    }
     /// The skipped account was started in Recovery but its ownership was never
     /// finalized, so Recovery resumes it rather than offering a new one.
     /// Finalizing clears the deferral, so a finalized record that is still
@@ -124,7 +128,8 @@
     public private(set) var showsRecoveryAccountSetup = false
     public var canSetUpRecoveryAccount: Bool {
       guard case .existingInstallRefused = phase else { return false }
-      return recoveryAccountDeferred && !showsRecoveryAccountSetup && canOpenRemoval
+      return recoveryAccountDeferred && !canFinishRecoveryAccountInMacOS
+        && !showsRecoveryAccountSetup && canOpenRemoval
     }
     public func setUpRecoveryAccount() {
       guard canSetUpRecoveryAccount else { return }
@@ -811,11 +816,18 @@
     }
 
     public func finalizeRecoveryAccount(password: Data) async throws {
-      guard !isBusy, let ticket = recoveryAccount?.ticket else { return }
+      guard !isBusy, canFinishRecoveryAccountInMacOS,
+        let target = recoveryAccount?.target, let ticket = recoveryAccount?.ticket
+      else {
+        throw AccountSetupFailure("Check the installation again before finishing the account.")
+      }
       isBusy = true
       defer { isBusy = false }
-      recoveryAccount = try await environment.finalizeRecoveryAccount(
+      let reply = try await environment.finalizeRecoveryAccount(
         ticket: ticket, password: password)
+      guard reply.ticket == ticket, reply.target == target, reply.record?.phase == "finalized"
+      else { throw AccountSetupFailure("The recovery account was not finalized.") }
+      recoveryAccount = reply
     }
 
     public func openStartupDisk() -> Bool { environment.openStartupDisk() }

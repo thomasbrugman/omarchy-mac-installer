@@ -4,6 +4,12 @@ All notable changes to Omarchy Mac Installer are documented in this file.
 Future `vX.Y.Z` app releases automatically pull their matching section from here
 into the GitHub Release notes (`Packaging/release/publish-app`).
 
+## Unreleased
+
+### Bug Fixes & UX
+
+- **Finish your Recovery account from macOS:** After authorizing the account in Startup Disk, open Omarchy Installer from macOS to finish setup before returning to Omarchy Recovery. No Terminal relaunch is needed.
+
 ## 2.4.2
 
 ### Bug Fixes & UX

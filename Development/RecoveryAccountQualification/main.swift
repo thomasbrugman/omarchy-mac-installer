@@ -37,6 +37,11 @@ import RecoveryAccountCore
       fatalError("ownership invented")
     }
     do {
+      _ = try RecoveryAccountInstaller.finalize(
+        target, password: Data("incorrect".utf8), expectedPendingOwner: pending)
+      fatalError("wrong password accepted by account finalization")
+    } catch is RecoveryAccountPasswordRejected {}
+    do {
       try RecoveryAccountInstaller.requireOwnership(pending)
       fatalError("ungranted ownership accepted")
     } catch is AccountSetupFailure {}

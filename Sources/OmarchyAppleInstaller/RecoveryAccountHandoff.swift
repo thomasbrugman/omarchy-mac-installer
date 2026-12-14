@@ -13,17 +13,19 @@
     /// Recovery finished the installation and only the optional recovery
     /// account was skipped, so the handoff offers that account alone.
     public let accountDeferred: Bool?
+    public let canFinishInMacOS: Bool?
 
     public init(
       ticket: String? = nil, target: RecoveryAccountTarget? = nil,
       record: RecoveryAccountRecord? = nil, message: String? = nil,
-      accountDeferred: Bool? = nil
+      accountDeferred: Bool? = nil, canFinishInMacOS: Bool? = nil
     ) {
       self.ticket = ticket
       self.target = target
       self.record = record
       self.message = message
       self.accountDeferred = accountDeferred
+      self.canFinishInMacOS = canFinishInMacOS
     }
   }
 
@@ -32,10 +34,16 @@
     let target: RecoveryAccountTarget
     let espUUID: String
     var accountDeferred = false
+    var pendingOwner: RecoveryAccountRecord?
 
     /// The same installation, whatever its receipt said when it was read.
     func isSameInstallation(as other: CompletedRecoveryInstallation) -> Bool {
       binding == other.binding && target == other.target && espUUID == other.espUUID
+    }
+
+    func authorizesFinalization(of observed: CompletedRecoveryInstallation) -> Bool {
+      isSameInstallation(as: observed) && pendingOwner != nil
+        && pendingOwner == observed.pendingOwner
     }
   }
 
@@ -503,13 +511,16 @@
             do {
               try requireLivePartitions(evidence: evidence, listing: diskList)
             } catch { continue }
-            // Recovery already finished this one: it is installed, not waiting.
-            guard let deferred = handoffAccountDeferred(receipt: recoveryReceipt(current))
-            else { continue }
+            let receipt = recoveryReceipt(current)
+            let owner = finalizationCandidate(receipt: receipt) {
+              try RecoveryAccountInstaller.pendingOwner(current)
+            }
+            let deferred = handoffAccountDeferred(receipt: receipt)
+            guard owner != nil || deferred != nil else { continue }
             found.append(
               CompletedRecoveryInstallation(
                 binding: file.deletingPathExtension().lastPathComponent, target: current,
-                espUUID: identity.esp, accountDeferred: deferred))
+                espUUID: identity.esp, accountDeferred: deferred ?? false, pendingOwner: owner))
           }
         } catch {
           // A historical or incomplete record is not a current handoff.
@@ -528,6 +539,16 @@
     /// Recovery's Finish Installation writes this receipt on the installed
     /// System volume only after it has authorized and enrolled the boot.
     static let recoveryReceiptPath = "Aurora/Recovery/State/installation.json"
+
+    static func finalizationCandidate(
+      receipt: (data: Data, pending: Bool)?, owner: () throws -> RecoveryAccountRecord?
+    ) -> RecoveryAccountRecord? {
+      guard let receipt, !receipt.pending,
+        let fields = try? JSONSerialization.jsonObject(with: receipt.data) as? [String: Any],
+        fields["status"] as? String == "installed"
+      else { return nil }
+      return try? owner()
+    }
 
     static func isFinishedRecoveryReceipt(_ data: Data, hasPendingOperation: Bool = false) -> Bool {
       guard !hasPendingOperation,
@@ -570,7 +591,8 @@
         guard let mounted = try? AccountNativeCommand.disk(target.systemUUID) else { return nil }
         info = mounted
       }
-      guard let mount = info["MountPoint"] as? String, !mount.isEmpty,
+      guard (info["VolumeUUID"] as? String)?.uppercased() == target.systemUUID,
+        let mount = info["MountPoint"] as? String, !mount.isEmpty,
         let receipt = try? RecoveryAccountInstaller.protectedRead(
           URL(fileURLWithPath: mount).appendingPathComponent(recoveryReceiptPath), limit: 65536)
       else { return nil }

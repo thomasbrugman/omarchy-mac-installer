@@ -55,6 +55,12 @@ final class LiveInstallerEnvironment: InstallerEnvironment, @unchecked Sendable 
     try await accountClient().recoveryAccount(action: "handoff", ticket: ticket)
   }
 
+  func finalizeRecoveryAccount(ticket: String, password: Data) async throws -> RecoveryAccountReply
+  {
+    try await accountClient().recoveryAccount(
+      action: "finalize", ticket: ticket, password: password)
+  }
+
   func openStartupDisk() -> Bool {
     NSWorkspace.shared.open(
       URL(fileURLWithPath: "/System/Library/PreferencePanes/StartupDisk.prefPane"))

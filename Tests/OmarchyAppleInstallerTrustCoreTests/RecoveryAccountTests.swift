@@ -550,6 +550,103 @@
         state(#"{"status":"installed","recoveryAccountDeferred":true}"#, pending: true), false)
     }
 
+    private func pendingOwnerFixture() -> RecoveryAccountRecord {
+      let target = RecoveryAccountTarget(
+        volumeName: "Omarchy", systemUUID: "11111111-1111-4111-8111-111111111111",
+        dataUUID: "22222222-2222-4222-8222-222222222222",
+        groupUUID: "33333333-3333-4333-8333-333333333333",
+        prebootUUID: "44444444-4444-4444-8444-444444444444")
+      return RecoveryAccountRecord(
+        target: target, username: "fixture_owner",
+        generatedUID: "55555555-5555-4555-8555-555555555555", phase: "awaiting-ownership")
+    }
+
+    func testFinalizationDiscoveryRequiresCommittedEnrollmentAndMatchingOwner() {
+      let account = pendingOwnerFixture()
+      let receipt = Data(#"{"status":"installed","recoveryAccountRequired":true}"#.utf8)
+      func candidate(pending: Bool, users: [[String: Any]]) -> RecoveryAccountRecord? {
+        RecoveryAccountHandoff.finalizationCandidate(receipt: (receipt, pending)) {
+          RecoveryAccountInstaller.isPendingOwner(account, users: users) ? account : nil
+        }
+      }
+      let matching =
+        ["APFSCryptoUserUUID": account.generatedUID, "VolumeOwner": true] as [String: Any]
+      XCTAssertEqual(candidate(pending: false, users: [matching]), account)
+      XCTAssertNil(candidate(pending: true, users: [matching]))
+      XCTAssertNil(candidate(pending: false, users: []))
+      XCTAssertNil(
+        candidate(
+          pending: false,
+          users: [["APFSCryptoUserUUID": account.generatedUID, "VolumeOwner": false]]))
+      XCTAssertNil(
+        candidate(
+          pending: false,
+          users: [["APFSCryptoUserUUID": account.target.dataUUID, "VolumeOwner": true]]))
+      XCTAssertNil(
+        RecoveryAccountHandoff.finalizationCandidate(
+          receipt: (Data(#"{"status":"prepared"}"#.utf8), false)
+        ) { account })
+    }
+
+    func testFinalizationTicketRejectsStaleInstallationOrOwner() {
+      let account = pendingOwnerFixture()
+      func installation(_ binding: String, _ owner: RecoveryAccountRecord?)
+        -> CompletedRecoveryInstallation
+      {
+        CompletedRecoveryInstallation(
+          binding: binding, target: account.target, espUUID: "esp", pendingOwner: owner)
+      }
+      let approved = installation("binding", account)
+      XCTAssertTrue(approved.authorizesFinalization(of: installation("binding", account)))
+      XCTAssertFalse(approved.authorizesFinalization(of: installation("other", account)))
+      XCTAssertFalse(approved.authorizesFinalization(of: installation("binding", nil)))
+      var changed = account
+      changed.generatedUID = account.target.dataUUID
+      XCTAssertFalse(approved.authorizesFinalization(of: installation("binding", changed)))
+    }
+
+    func testIncompletePrebootPublicationRollsBackFinalization() throws {
+      let fm = FileManager.default
+      let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try fm.createDirectory(at: root, withIntermediateDirectories: true)
+      defer { try? fm.removeItem(at: root) }
+      let account = pendingOwnerFixture()
+      let existing = root.appendingPathComponent("AdminUserRecoveryInfo.plist")
+      let added = root.appendingPathComponent("AllUsersInfo.plist")
+      let pending = root.appendingPathComponent("finalize.pending.json")
+      let backup = root.appendingPathComponent("backup")
+      let original = Data("original admin metadata".utf8)
+      try original.write(to: existing)
+      try Data("pending".utf8).write(to: pending)
+      let transaction = try RecoveryFileTransaction(
+        directory: backup, files: [existing, added], dataOnly: [existing])
+      func plist(_ value: Any) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+      }
+      XCTAssertThrowsError(
+        try RecoveryAccountInstaller.withFinalizationTransaction(
+          transaction, pending: pending, backup: backup
+        ) {
+          try plist([account.username: ["GeneratedUID": account.generatedUID]]).write(to: existing)
+          try plist([account.generatedUID]).write(to: added)
+          try RecoveryAccountInstaller.verifyPrebootUsers(account) { name in
+            if name == "CryptoUserInfo.plist" { return try plist([String]()) }
+            return try Data(contentsOf: root.appendingPathComponent(name))
+          }
+          return (account, [:])
+        }
+      ) { error in
+        XCTAssertEqual(
+          (error as? AccountSetupFailure)?.message,
+          "Recovery’s CryptoUserInfo.plist is missing the new owner.")
+      }
+      XCTAssertEqual(try Data(contentsOf: existing), original)
+      XCTAssertFalse(fm.fileExists(atPath: added.path))
+      XCTAssertFalse(fm.fileExists(atPath: pending.path))
+      XCTAssertEqual(
+        try Data(contentsOf: backup.appendingPathComponent("status")), Data("restored\n".utf8))
+    }
+
     func testAHandoffMatchesItsInstallationWhateverTheReceiptSaid() {
       let target = RecoveryAccountTarget(
         volumeName: "Omarchy", systemUUID: "11111111-1111-4111-8111-111111111111",

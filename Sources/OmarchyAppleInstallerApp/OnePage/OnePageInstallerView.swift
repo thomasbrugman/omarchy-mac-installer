@@ -22,6 +22,8 @@ struct OnePageInstallerView: View {
   /// what to tell the owner if that or the shutdown request fails.
   @State private var preparingShutdown = false
   @State private var shutdownFailure: String?
+  @State private var recoveryPassword = ""
+  @State private var recoveryAccountError: String?
   /// Which channel this Mac reads. Owned by the scene so the banner always
   /// names the channel the next preparation will actually fetch; `nil` when
   /// the bundle has no release descriptor to fetch from.
@@ -383,6 +385,7 @@ struct OnePageInstallerView: View {
           footerLabel(PlainLanguage.closeInstaller)
         }
         .omarchyPrimaryButton()
+        .disabled(session.isBusy)
         .keyboardShortcut(.defaultAction)
       }
 
@@ -581,11 +584,54 @@ struct OnePageInstallerView: View {
       .font(OmarchyTheme.body)
       .foregroundStyle(OmarchyTheme.secondaryText)
       .fixedSize(horizontal: false, vertical: true)
-      if let note = Self.existingInstallRecoveryNote(for: session) {
+      if session.canFinishRecoveryAccountInMacOS {
+        finishRecoveryAccountControls
+      } else if session.recoveryAccount?.canFinishInMacOS == false,
+        session.recoveryAccount?.record?.phase == "finalized", !session.recoveryAccountDeferred
+      {
+        Label(
+          "Your Recovery account is ready. You can now return to Omarchy Recovery and sign in with it.",
+          systemImage: "checkmark.circle"
+        )
+        .omarchyHelpText()
+        .fixedSize(horizontal: false, vertical: true)
+      } else if let note = Self.existingInstallRecoveryNote(for: session) {
         Label(note, systemImage: "info.circle")
           .omarchyHelpText()
           .fixedSize(horizontal: false, vertical: true)
           .padding(.top, Space.xs)
+      }
+    }
+  }
+
+  private var finishRecoveryAccountControls: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text(
+        "After authorizing your Recovery account in Startup Disk, boot macOS and open Omarchy Installer to finish here before returning to Omarchy Recovery."
+      )
+      .omarchyHelpText()
+      .fixedSize(horizontal: false, vertical: true)
+      SecureField("Recovery account password", text: $recoveryPassword)
+        .disabled(session.isBusy)
+      Button("Finish Recovery Account") {
+        let password = Data(recoveryPassword.utf8)
+        recoveryPassword = ""
+        recoveryAccountError = nil
+        Task {
+          do {
+            try await session.finalizeRecoveryAccount(password: password)
+          } catch {
+            recoveryAccountError = error.localizedDescription
+          }
+        }
+      }
+      .omarchySecondaryButton()
+      .disabled(session.isBusy || recoveryPassword.isEmpty)
+      if session.isBusy {
+        ProgressView("Finishing Recovery account…")
+      }
+      if let recoveryAccountError {
+        CautionCallout(text: recoveryAccountError)
       }
     }
   }
@@ -678,7 +724,8 @@ struct OnePageInstallerView: View {
   /// skipped only the optional recovery account is installed, so it shows its
   /// steps only when the person asks to set that account up.
   private var pendingRecoveryHandoff: HandoffDisplay? {
-    guard let target = session.recoveryAccount?.target else { return nil }
+    guard let target = session.recoveryAccount?.target, !session.canFinishRecoveryAccountInMacOS
+    else { return nil }
     let guide = session.powerButtonGuide
     if session.recoveryAccountDeferred {
       guard session.showsRecoveryAccountSetup else { return nil }
@@ -692,6 +739,7 @@ struct OnePageInstallerView: View {
           resuming: resuming),
         warning: nil)
     }
+    guard session.recoveryAccount?.record?.phase != "finalized" else { return nil }
     return HandoffDisplay(
       headline: "Finish the installation in Recovery",
       steps: [

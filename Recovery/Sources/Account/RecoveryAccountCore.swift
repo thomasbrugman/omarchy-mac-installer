@@ -730,7 +730,8 @@ public enum RecoveryAccountInstaller {
   }
 
   public static func finalize(
-    _ target: RecoveryAccountTarget, password: Data, installationPending: Bool = false
+    _ target: RecoveryAccountTarget, password: Data, installationPending: Bool = false,
+    expectedPendingOwner: RecoveryAccountRecord? = nil
   ) throws
     -> RecoveryAccountRecord
   {
@@ -740,13 +741,20 @@ public enum RecoveryAccountInstaller {
     guard var record = try inspect(target) else {
       throw AccountSetupFailure("Create the recovery account before authorizing it.")
     }
+    if let expectedPendingOwner {
+      guard record == expectedPendingOwner, try pointer(system: ctx.system) == expectedPendingOwner
+      else { throw AccountSetupFailure("The recovery account changed.") }
+    }
     guard try authenticate(ctx, record.username, password) else {
       throw RecoveryAccountPasswordRejected()
     }
     guard (try user(ctx, record.username))["generateduid"] as? [String] == [record.generatedUID]
     else { throw AccountSetupFailure("Enter the recovery account’s password to resume.") }
-    try prepareLookup(ctx)
     let candidates = try users(target)
+    if expectedPendingOwner != nil, !isPendingOwner(record, users: candidates) {
+      throw AccountSetupFailure("The recovery account’s ownership changed.")
+    }
+    try prepareLookup(ctx)
     guard
       let crypto = candidates.first(where: {
         ($0["APFSCryptoUserUUID"] as? String)?.uppercased() == record.generatedUID
@@ -763,8 +771,7 @@ public enum RecoveryAccountInstaller {
         FinalizationJournal(
           target: target, username: record.username, directory: backup.lastPathComponent,
           files: finalizationFiles(ctx, username: record.username).map(\.path))), to: pending)
-    var committed = false
-    do {
+    return try withFinalizationTransaction(transaction, pending: pending, backup: backup) {
       try transaction.clearImmutableFlags()
       let account = try user(ctx, record.username)
       let authorities = account["authentication_authority"] as? [String] ?? []
@@ -809,10 +816,7 @@ public enum RecoveryAccountInstaller {
       guard crypto["VolumeOwner"] as? Bool == true else {
         record.phase = "awaiting-ownership"
         try save(record, ctx)
-        try transaction.commit()
-        committed = true
-        try FileManager.default.removeItem(at: pending)
-        return record
+        return (record, [:])
       }
       if record.phase != "finalized" {
         let backup = ctx.data.appendingPathComponent(
@@ -835,22 +839,8 @@ public enum RecoveryAccountInstaller {
           ["apfs", "updatePreboot", target.dataUUID, "-od", ctx.database.path],
           timeout: 90)
       }
-      let adminBytes = try protectedRead(
-        ctx.metadata.appendingPathComponent("AdminUserRecoveryInfo.plist"), limit: 4 << 20)
-      guard
-        let admins = try PropertyListSerialization.propertyList(from: adminBytes, format: nil)
-          as? [String: Any],
-        let selected = admins[record.username] as? [String: Any],
-        (selected["GeneratedUID"] as? String)?.uppercased() == record.generatedUID
-      else {
-        throw AccountSetupFailure("Recovery user metadata has not been generated for this account.")
-      }
-      for name in ["AllUsersInfo.plist", "CryptoUserInfo.plist"] {
-        let bytes = try protectedRead(ctx.metadata.appendingPathComponent(name), limit: 4 << 20)
-        let value = try PropertyListSerialization.propertyList(from: bytes, format: nil)
-        guard containsUUID(value, record.generatedUID) else {
-          throw AccountSetupFailure("Recovery’s \(name) is missing the new owner.")
-        }
+      try verifyPrebootUsers(record) { name in
+        try protectedRead(ctx.metadata.appendingPathComponent(name), limit: 4 << 20)
       }
       let source = ctx.database.appendingPathComponent("secureaccesstoken.plist")
       let token = try protectedRead(source, limit: 1 << 20)
@@ -878,13 +868,41 @@ public enum RecoveryAccountInstaller {
         system: ctx.system, installationPending: installationPending)
       record.phase = "finalized"
       try save(record, ctx)
+      return (record, relocated)
+    }
+  }
+
+  static func verifyPrebootUsers(
+    _ record: RecoveryAccountRecord, read: (String) throws -> Data
+  ) throws {
+    let adminBytes = try read("AdminUserRecoveryInfo.plist")
+    guard
+      let admins = try PropertyListSerialization.propertyList(from: adminBytes, format: nil)
+        as? [String: Any],
+      let selected = admins[record.username] as? [String: Any],
+      (selected["GeneratedUID"] as? String)?.uppercased() == record.generatedUID
+    else {
+      throw AccountSetupFailure("Recovery user metadata has not been generated for this account.")
+    }
+    for name in ["AllUsersInfo.plist", "CryptoUserInfo.plist"] {
+      let value = try PropertyListSerialization.propertyList(from: read(name), format: nil)
+      guard containsUUID(value, record.generatedUID) else {
+        throw AccountSetupFailure("Recovery’s \(name) is missing the new owner.")
+      }
+    }
+  }
+
+  static func withFinalizationTransaction(
+    _ transaction: RecoveryFileTransaction, pending: URL, backup: URL,
+    update: () throws -> (RecoveryAccountRecord, [String: URL])
+  ) throws -> RecoveryAccountRecord {
+    let record: RecoveryAccountRecord
+    do {
+      let (updated, relocated) = try update()
       try transaction.commit(relocated: relocated)
-      committed = true
-      try FileManager.default.removeItem(at: pending)
-      return record
+      record = updated
     } catch {
       let original = error
-      if committed { throw original }
       do {
         try transaction.restore()
         try FileManager.default.removeItem(at: pending)
@@ -894,6 +912,8 @@ public enum RecoveryAccountInstaller {
       }
       throw original
     }
+    try FileManager.default.removeItem(at: pending)
+    return record
   }
 
   static func waitForTokenAuthority(
@@ -916,12 +936,30 @@ public enum RecoveryAccountInstaller {
       "The native account metadata has not finished saving. Continue again to resume.")
   }
 
+  public static func pendingOwner(_ target: RecoveryAccountTarget) throws -> RecoveryAccountRecord?
+  {
+    let ctx = try context(target, writable: false)
+    guard let pointer = try pointer(system: ctx.system), pointer.target == target,
+      pointer.phase == "awaiting-ownership", try inspect(target) == pointer,
+      try isPendingOwner(pointer, users: users(target))
+    else { return nil }
+    return pointer
+  }
+
+  static func isPendingOwner(_ record: RecoveryAccountRecord, users: [[String: Any]]) -> Bool {
+    record.phase == "awaiting-ownership" && hasOwnership(record, users: users)
+  }
+
+  private static func hasOwnership(_ record: RecoveryAccountRecord, users: [[String: Any]]) -> Bool
+  {
+    users.contains {
+      ($0["APFSCryptoUserUUID"] as? String)?.uppercased() == record.generatedUID
+        && $0["VolumeOwner"] as? Bool == true
+    }
+  }
+
   public static func requireOwnership(_ record: RecoveryAccountRecord) throws {
-    guard record.phase == "finalized",
-      try users(record.target).contains(where: {
-        ($0["APFSCryptoUserUUID"] as? String)?.uppercased() == record.generatedUID
-          && $0["VolumeOwner"] as? Bool == true
-      })
+    guard record.phase == "finalized", try hasOwnership(record, users: users(record.target))
     else {
       throw AccountSetupFailure(
         "Authorize \(record.username) in Startup Disk first. Select \(record.target.volumeName), click Restart, and choose Authorize Users."

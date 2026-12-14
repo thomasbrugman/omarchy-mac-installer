@@ -229,7 +229,7 @@
       clientBundle: URL? = nil
     ) async throws -> RecoveryAccountReply {
       guard !isRetiring else { throw ClosedEngineHelperError.retiring }
-      guard ["inspect", "handoff"].contains(action) else {
+      guard ["inspect", "handoff", "finalize"].contains(action) else {
         throw ClosedEngineHelperError.invalidOperation
       }
       try work.beginJob()
@@ -244,12 +244,18 @@
         let id = UUID().uuidString
         recoveryAccountTargets = recoveryAccountTargets.filter { $0.value.1 > Date() }
         recoveryAccountTargets[id] = (completed, Date().addingTimeInterval(1800))
-        let record = try await Task.detached {
-          try RecoveryAccountInstaller.inspect(completed.target)
-        }.value
+        let record: RecoveryAccountRecord?
+        if let owner = completed.pendingOwner {
+          record = owner
+        } else {
+          record = try await Task.detached {
+            try RecoveryAccountInstaller.inspect(completed.target)
+          }.value
+        }
         return RecoveryAccountReply(
           ticket: id, target: completed.target, record: record,
-          accountDeferred: completed.accountDeferred)
+          accountDeferred: completed.accountDeferred,
+          canFinishInMacOS: completed.pendingOwner != nil)
       }
       guard let (approved, expiry) = recoveryAccountTargets[ticket], expiry > Date(),
         let observed = try await Task.detached(operation: {
@@ -259,6 +265,28 @@
       else {
         throw AccountSetupFailure(
           "The account target changed or expired. Reopen this installer to inspect it again.")
+      }
+      if action == "finalize" {
+        guard approved.authorizesFinalization(of: observed), let owner = observed.pendingOwner
+        else {
+          throw AccountSetupFailure(
+            "The recovery account or its ownership changed. Reopen Omarchy Installer to check again."
+          )
+        }
+        let record = try await Task.detached {
+          try RecoveryAccountInstaller.finalize(
+            observed.target, password: password, expectedPendingOwner: owner)
+        }.value
+        guard record.phase == "finalized" else {
+          throw AccountSetupFailure("The recovery account was not finalized.")
+        }
+        recoveryAccountTargets.removeValue(forKey: ticket)
+        return RecoveryAccountReply(
+          ticket: ticket, target: observed.target, record: record,
+          accountDeferred: false, canFinishInMacOS: false)
+      }
+      guard approved.pendingOwner == nil, observed.pendingOwner == nil else {
+        throw AccountSetupFailure("Finish the recovery account here in macOS.")
       }
       let record: RecoveryAccountRecord? = try await Task.detached {
         try RecoveryAccountHandoff.requireStartupSelection(for: observed.target)
@@ -685,6 +713,7 @@
         } catch {
           let message =
             (error as? AccountSetupFailure)?.message
+            ?? (error as? RecoveryAccountPasswordRejected)?.errorDescription
             ?? "The helper could not finish the recovery account setup. Your installation has been preserved."
           reply(try? JSONEncoder().encode(RecoveryAccountReply(message: message)), nil)
         }

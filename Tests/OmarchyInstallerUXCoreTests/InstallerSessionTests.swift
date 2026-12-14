@@ -1887,6 +1887,37 @@
       XCTAssertFalse(session.canStartInstallation)
     }
 
+    func testExistingInstallFinishesRecoveryAccountWithoutPreparingAHandoff() async throws {
+      let environment = MockInstallerEnvironment()
+      environment.host = HostDisplay(
+        chipAndSpace: MockInstallerEnvironment.supportedHost.chipAndSpace, supported: true,
+        existingInstalls: [
+          ExistingInstallDisplay(sourceIdentifier: "disk0s3", sizeDescription: "128 GB")
+        ])
+      let target = try XCTUnwrap(environment.accountReply?.target)
+      var account = RecoveryAccountRecord(
+        target: target, username: "fixture_owner",
+        generatedUID: "55555555-5555-4555-8555-555555555555", phase: "awaiting-ownership")
+      environment.accountReply = RecoveryAccountReply(
+        ticket: "finish", target: target, record: account, canFinishInMacOS: true)
+      let session = InstallerSession(environment: environment)
+      await session.inspect()
+      XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
+      do {
+        try await session.finalizeRecoveryAccount(password: Data("incorrect".utf8))
+        XCTFail("Expected password rejection")
+      } catch is RecoveryAccountPasswordRejected {}
+      XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
+      XCTAssertFalse(session.isBusy)
+      account.phase = "finalized"
+      environment.finalizeReply = RecoveryAccountReply(
+        ticket: "finish", target: target, record: account, canFinishInMacOS: false)
+      try await session.finalizeRecoveryAccount(password: Data("fixture-password".utf8))
+      XCTAssertFalse(session.canFinishRecoveryAccountInMacOS)
+      XCTAssertEqual(session.recoveryAccount?.record?.phase, "finalized")
+      XCTAssertEqual(environment.accountCalls, ["inspect", "finalize:finish", "finalize:finish"])
+    }
+
     func testAnExistingInstallFoundWhilePlanningIsRefusedToo() async {
       let environment = MockInstallerEnvironment()
       let install = ExistingInstallDisplay(
@@ -2057,6 +2088,16 @@
     var accountCalls = [String]()
     var handoffFails = false
     var handoffOverride: RecoveryAccountReply?
+    var finalizeReply: RecoveryAccountReply?
+    func finalizeRecoveryAccount(ticket: String, password: Data) async throws
+      -> RecoveryAccountReply
+    {
+      accountCalls.append("finalize:\(ticket)")
+      guard password == Data("fixture-password".utf8), let finalizeReply else {
+        throw RecoveryAccountPasswordRejected()
+      }
+      return finalizeReply
+    }
     func prepareRecoveryHandoff(ticket: String) async throws -> RecoveryAccountReply {
       accountCalls.append("handoff:\(ticket)")
       if handoffFails { throw AccountSetupFailure("fixture failure") }
