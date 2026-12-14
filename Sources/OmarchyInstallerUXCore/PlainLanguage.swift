@@ -109,15 +109,15 @@
       "Keep macOS and add Omarchy next to it. You choose how to split the disk and pick a system at startup."
     public static let bootChoiceSingle = "Single boot"
     public static let bootChoiceSingleDetail =
-      "Make Omarchy the only system. It installs next to macOS first; Recovery then offers to remove macOS and give Omarchy the whole disk."
+      "Make Omarchy the only system. It installs next to macOS first; once Omarchy runs, you go back to Recovery to remove macOS and give Omarchy the whole disk."
     public static let bootChoiceNormalSummary = "Installing alongside macOS."
     public static let bootChoiceSingleSummary =
-      "Single boot: Recovery offers to remove macOS after the install."
+      "Single boot: Recovery offers to remove macOS on a later visit."
     public static let bootChoiceChange = "Change"
     public static let singleBootSizeNote =
       "Omarchy starts at this size next to macOS and takes the whole disk once macOS is removed."
     public static let singleBootNote =
-      "Nothing is removed now. Removing macOS in Recovery deletes all its data and can’t be undone; the only way back is a full restore of the Mac. If Recovery doesn’t offer it, choose Utilities → Remove macOS… there."
+      "Nothing is removed now. Removing macOS in Recovery deletes all its data and can’t be undone; the only way back is a full restore of the Mac. It takes a second visit to Recovery, after Omarchy’s recovery account is set up; if Recovery doesn’t offer it then, choose Utilities → Remove macOS… there."
     public static let prefetchPaused = "Download paused"
     public static let prefetchVerifying = "Verifying the download…"
     public static let prefetchVerified = "Download complete"

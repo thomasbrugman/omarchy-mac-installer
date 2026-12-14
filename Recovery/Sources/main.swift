@@ -578,6 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
       do { try RecoveryActions.installCommand() } catch {
         model.failure = error.localizedDescription
       }
+      offerSingleBootOnReturn()
     } else {
       model.checkEnrollmentEnvironment {
         self.model.refreshBootFlags()
@@ -692,8 +693,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   private var singleBootOffered = false
   private var checkingSingleBoot = false
   /// Single boot was chosen in the installer: before the first restart, offer
-  /// Remove macOS once. Declining restarts with macOS kept; the menu item stays.
-  /// No offer while removal is switched off.
+  /// Remove macOS once, or the recovery account it needs first. Declining
+  /// restarts with macOS kept; the menu item stays. No offer while removal is
+  /// switched off.
   private func offerSingleBoot(_ restart: @escaping () -> Void) {
     guard MacOSRemoval.isEnabled, !singleBootOffered, !RecoveryActions.isPreview,
       RecoveryActions.inRecovery,
@@ -702,25 +704,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     guard !checkingSingleBoot else { return }
     checkingSingleBoot = true
     DispatchQueue.global(qos: .userInitiated).async {
-      let pending = RecoveryActions.singleBootPending()
+      let step = RecoveryActions.singleBootStep()
       DispatchQueue.main.async {
         self.checkingSingleBoot = false
-        guard pending else { return restart() }
+        let ownerFirst = step == .ownerFirst && self.model.canShowRecoveryAccountForm
+        guard step == .offerRemoval || ownerFirst else { return restart() }
+        self.singleBootOffered = true
+        InstallerLog.shared.append(
+          "Single boot was chosen in the installer. Offering "
+            + (ownerFirst ? "the recovery account first." : "Remove macOS."))
+        let alert = NSAlert()
+        alert.messageText = "You chose Single boot"
+        alert.informativeText =
+          ownerFirst ? MacOSRemoval.singleBootOwnerFirst : MacOSRemoval.singleBootOffer
+        alert.addButton(withTitle: ownerFirst ? "Create Recovery Account…" : "Remove macOS…")
+        alert.addButton(withTitle: "Restart and Keep macOS")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+          if ownerFirst { self.model.showRecoveryAccountForm() } else { self.macOSRemoval.start() }
+        case .alertSecondButtonReturn: restart()
+        default: self.singleBootOffered = false
+        }
+      }
+    }
+  }
+
+  /// Recovery opened again on an installation whose owner is set: the Single
+  /// boot choice is still waiting, so offer the removal without the menu.
+  private func offerSingleBootOnReturn() {
+    guard MacOSRemoval.isEnabled, !singleBootOffered, !RecoveryActions.isPreview,
+      RecoveryActions.inRecovery, !checkingSingleBoot
+    else { return }
+    checkingSingleBoot = true
+    DispatchQueue.global(qos: .userInitiated).async {
+      let step = RecoveryActions.singleBootStep()
+      DispatchQueue.main.async {
+        self.checkingSingleBoot = false
+        guard step == .offerRemoval, !self.macOSRemoval.running else { return }
         self.singleBootOffered = true
         InstallerLog.shared.append(
           "Single boot was chosen in the installer. Offering Remove macOS.")
         let alert = NSAlert()
         alert.messageText = "You chose Single boot"
-        alert.informativeText =
-          "Omarchy is installed and macOS is still here. Remove macOS now to keep only Omarchy? You’ll see exactly what is deleted and confirm with a phrase and your recovery account’s password. You can also do this later from Utilities → Remove macOS…."
+        alert.informativeText = MacOSRemoval.singleBootOffer
         alert.addButton(withTitle: "Remove macOS…")
-        alert.addButton(withTitle: "Restart and Keep macOS")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: self.macOSRemoval.start()
-        case .alertSecondButtonReturn: restart()
-        default: self.singleBootOffered = false
-        }
+        alert.addButton(withTitle: "Not Now")
+        if alert.runModal() == .alertFirstButtonReturn { self.macOSRemoval.start() }
       }
     }
   }

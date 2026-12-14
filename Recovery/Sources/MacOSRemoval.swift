@@ -232,6 +232,20 @@ enum MacOSRemoval {
     document == Data("format=1\nsingle-boot=1\n".utf8)
   }
 
+  /// What Recovery does about a Single boot choice. The removal needs the
+  /// recovery account as the installation's owner, and making it one ends in
+  /// Startup Disk's own restart: so without an owner the account comes first
+  /// and the removal is offered when Recovery next opens.
+  enum SingleBootStep: Equatable { case nothing, ownerFirst, offerRemoval }
+  static func singleBootStep(pending: Bool, ownerReady: Bool) -> SingleBootStep {
+    guard isEnabled, pending else { return .nothing }
+    return ownerReady ? .offerRemoval : .ownerFirst
+  }
+  static let singleBootOffer =
+    "Omarchy is installed and macOS is still here. Remove macOS now to keep only Omarchy? You’ll see exactly what is deleted and confirm with a phrase and your recovery account’s password. You can also do this later from Utilities → Remove macOS…."
+  static let singleBootOwnerFirst =
+    "Removing macOS needs a recovery account for Omarchy first. Create it now and authorize it in Startup Disk; the Mac then restarts into Omarchy. To remove macOS after that, shut down, hold the power button, choose Options, and Recovery will offer it."
+
   /// What the owner is told before typing the phrase, in the CLI and the app.
   static func consequences(owner: String) -> String {
     """

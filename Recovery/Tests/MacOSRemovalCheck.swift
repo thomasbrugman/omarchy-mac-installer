@@ -522,6 +522,14 @@ import Foundation
       precondition(!MacOSRemoval.singleBootChosen(Data(other.utf8)))
     }
     precondition(!MacOSRemoval.singleBootChosen(nil))
+    // Without an owner the account comes first; while switched off, nothing.
+    let expected: MacOSRemoval.SingleBootStep = MacOSRemoval.isEnabled ? .ownerFirst : .nothing
+    precondition(MacOSRemoval.singleBootStep(pending: true, ownerReady: false) == expected)
+    precondition(
+      MacOSRemoval.singleBootStep(pending: true, ownerReady: true)
+        == (MacOSRemoval.isEnabled ? .offerRemoval : .nothing))
+    precondition(MacOSRemoval.singleBootStep(pending: false, ownerReady: true) == .nothing)
+    precondition(MacOSRemoval.singleBootOwnerFirst.contains("hold the power button"))
     precondition(MacOSRemoval.confirms("remove macos and all its data"))
     precondition(MacOSRemoval.confirms("  remove macos and all its data "))
     for wrong in [

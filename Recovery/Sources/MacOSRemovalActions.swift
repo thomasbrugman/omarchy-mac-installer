@@ -22,6 +22,13 @@ extension RecoveryActions {
         atPath: volume.appendingPathComponent(claimRecordPath).path)
   }
 
+  /// Read-only: what to do about a Single boot choice right now.
+  static func singleBootStep() -> MacOSRemoval.SingleBootStep {
+    let pending = singleBootPending()
+    let owner = pending ? (try? recoveryAccount()) ?? nil : nil
+    return MacOSRemoval.singleBootStep(pending: pending, ownerReady: owner?.phase == "finalized")
+  }
+
   static func wholeDiskInstallation() throws -> WholeDiskInstallation {
     let config = try configuration.get()
     return WholeDiskInstallation(
