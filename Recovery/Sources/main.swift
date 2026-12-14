@@ -142,7 +142,8 @@ final class InstallerModel {
     }
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let record = try RecoveryActions.createRecoveryAccount(username: name, password: secret)
+        let outcome = try RecoveryActions.createRecoveryAccount(username: name, password: secret)
+        let record = outcome.record
         InstallerLog.shared.append(
           record.phase == "finalized"
             ? "Recovery account ownership and metadata verified."
@@ -153,6 +154,9 @@ final class InstallerModel {
           self.accountNeedsAuthorization = record.phase != "finalized"
           self.accountOffered = false
           self.stage = .complete
+          if outcome.restartDirectly {
+            self.finishSetup(allowStartupDisk: false)
+          }
         }
       } catch {
         InstallerLog.shared.append(
@@ -463,7 +467,7 @@ final class InstallerModel {
     }
   }
 
-  func finishSetup() {
+  func finishSetup(allowStartupDisk: Bool = true) {
     guard !checkingEnvironment else { return }
     if !accountNeedsAuthorization {
       if RecoveryActions.isPreview {
@@ -474,7 +478,7 @@ final class InstallerModel {
       restartingCompletedSetup = true
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          guard try RecoveryActions.targetIsDefaultBoot() else {
+          if allowStartupDisk, try !RecoveryActions.targetIsDefaultBoot() {
             InstallerLog.shared.append(
               "This installation is not the startup disk. Opening Startup Disk.")
             DispatchQueue.main.async {
