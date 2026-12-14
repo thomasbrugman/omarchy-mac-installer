@@ -115,6 +115,20 @@
       guard case .existingInstallRefused = phase else { return false }
       return recoveryAccount?.canFinishInMacOS == true
     }
+    public enum RecoveryAccountFinishState {
+      case ready, finishing, finished
+    }
+
+    public var recoveryAccountFinishState: RecoveryAccountFinishState? {
+      guard case .existingInstallRefused = phase else { return nil }
+      if canFinishRecoveryAccountInMacOS { return isBusy ? .finishing : .ready }
+      if recoveryAccount?.canFinishInMacOS == false,
+        recoveryAccount?.record?.phase == "finalized", !recoveryAccountDeferred
+      {
+        return .finished
+      }
+      return nil
+    }
     /// The skipped account was started in Recovery but its ownership was never
     /// finalized, so Recovery resumes it rather than offering a new one.
     /// Finalizing clears the deferral, so a finalized record that is still

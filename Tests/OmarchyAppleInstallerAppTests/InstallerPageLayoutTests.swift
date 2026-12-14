@@ -162,6 +162,24 @@
         PlainLanguage.recoveryAccountStartedNote)
     }
 
+    func testFinishRecoveryAccountSectionFitsNarrowColumnInEveryState() {
+      let width: CGFloat = 320
+      let states: [(InstallerSession.RecoveryAccountFinishState, Bool)] = [
+        (.ready, false), (.ready, true), (.finishing, false), (.finished, false),
+      ]
+      for (state, failed) in states {
+        let host = NSHostingController(
+          rootView: Panel {
+            FinishRecoveryAccountSection(state: state, password: .constant(""), failed: failed)
+          }
+        )
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 400))
+        XCTAssertLessThanOrEqual(size.width, width + 1)
+        XCTAssertGreaterThan(size.height, 60)
+        XCTAssertLessThan(size.height, 400)
+      }
+    }
+
     private func hostLayout(
       contentAlignment: Alignment,
       rowCount: Int

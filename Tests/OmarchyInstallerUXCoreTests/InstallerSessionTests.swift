@@ -1901,20 +1901,27 @@
       environment.accountReply = RecoveryAccountReply(
         ticket: "finish", target: target, record: account, canFinishInMacOS: true)
       let session = InstallerSession(environment: environment)
+      XCTAssertNil(session.recoveryAccountFinishState)
       await session.inspect()
       XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
+      XCTAssertEqual(session.recoveryAccountFinishState, .ready)
+      environment.onFinalize = { [weak session] in
+        XCTAssertEqual(session?.recoveryAccountFinishState, .finishing)
+      }
       do {
         try await session.finalizeRecoveryAccount(password: Data("incorrect".utf8))
         XCTFail("Expected password rejection")
       } catch is RecoveryAccountPasswordRejected {}
       XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
       XCTAssertFalse(session.isBusy)
+      XCTAssertEqual(session.recoveryAccountFinishState, .ready)
       account.phase = "finalized"
       environment.finalizeReply = RecoveryAccountReply(
         ticket: "finish", target: target, record: account, canFinishInMacOS: false)
       try await session.finalizeRecoveryAccount(password: Data("fixture-password".utf8))
       XCTAssertFalse(session.canFinishRecoveryAccountInMacOS)
       XCTAssertEqual(session.recoveryAccount?.record?.phase, "finalized")
+      XCTAssertEqual(session.recoveryAccountFinishState, .finished)
       XCTAssertEqual(environment.accountCalls, ["inspect", "finalize:finish", "finalize:finish"])
     }
 
@@ -2089,10 +2096,12 @@
     var handoffFails = false
     var handoffOverride: RecoveryAccountReply?
     var finalizeReply: RecoveryAccountReply?
+    var onFinalize: (@MainActor @Sendable () -> Void)?
     func finalizeRecoveryAccount(ticket: String, password: Data) async throws
       -> RecoveryAccountReply
     {
       accountCalls.append("finalize:\(ticket)")
+      await onFinalize?()
       guard password == Data("fixture-password".utf8), let finalizeReply else {
         throw RecoveryAccountPasswordRejected()
       }

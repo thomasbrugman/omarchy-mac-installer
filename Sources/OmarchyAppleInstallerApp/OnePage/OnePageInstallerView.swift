@@ -23,7 +23,7 @@ struct OnePageInstallerView: View {
   @State private var preparingShutdown = false
   @State private var shutdownFailure: String?
   @State private var recoveryPassword = ""
-  @State private var recoveryAccountError: String?
+  @State private var recoveryAccountFinishFailed = false
   /// Which channel this Mac reads. Owned by the scene so the banner always
   /// names the channel the next preparation will actually fetch; `nil` when
   /// the bundle has no release descriptor to fetch from.
@@ -378,6 +378,13 @@ struct OnePageInstallerView: View {
           .keyboardShortcut(.cancelAction)
         }
         shutDownButton
+      } else if let state = session.recoveryAccountFinishState, state != .finished {
+        Button(action: finishRecoveryAccount) {
+          footerLabel("Finish Recovery Account")
+        }
+        .omarchyPrimaryButton()
+        .disabled(state != .ready || recoveryPassword.isEmpty)
+        .keyboardShortcut(.defaultAction)
       } else {
         Button {
           NSApplication.shared.terminate(nil)
@@ -575,63 +582,40 @@ struct OnePageInstallerView: View {
 
   private func existingInstallRefusedPanel() -> some View {
     Panel {
-      Text(PlainLanguage.existingInstallHeadline)
-        .font(OmarchyTheme.heading)
-        .fixedSize(horizontal: false, vertical: true)
-      Text(
-        "If you’d like to remove Omarchy and return its space to macOS, select Installation → Remove Omarchy from the menu bar."
-      )
-      .font(OmarchyTheme.body)
-      .foregroundStyle(OmarchyTheme.secondaryText)
-      .fixedSize(horizontal: false, vertical: true)
-      if session.canFinishRecoveryAccountInMacOS {
-        finishRecoveryAccountControls
-      } else if session.recoveryAccount?.canFinishInMacOS == false,
-        session.recoveryAccount?.record?.phase == "finalized", !session.recoveryAccountDeferred
-      {
-        Label(
-          "Your Recovery account is ready. You can now return to Omarchy Recovery and sign in with it.",
-          systemImage: "checkmark.circle"
+      if let state = session.recoveryAccountFinishState {
+        FinishRecoveryAccountSection(
+          state: state, password: $recoveryPassword, failed: recoveryAccountFinishFailed
         )
-        .omarchyHelpText()
-        .fixedSize(horizontal: false, vertical: true)
-      } else if let note = Self.existingInstallRecoveryNote(for: session) {
-        Label(note, systemImage: "info.circle")
-          .omarchyHelpText()
+      } else {
+        Text(PlainLanguage.existingInstallHeadline)
+          .font(OmarchyTheme.heading)
           .fixedSize(horizontal: false, vertical: true)
-          .padding(.top, Space.xs)
+        Text(
+          "If you’d like to remove Omarchy and return its space to macOS, select Installation → Remove Omarchy from the menu bar."
+        )
+        .font(OmarchyTheme.body)
+        .foregroundStyle(OmarchyTheme.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+        if let note = Self.existingInstallRecoveryNote(for: session) {
+          Label(note, systemImage: "info.circle")
+            .omarchyHelpText()
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.xs)
+        }
       }
     }
   }
 
-  private var finishRecoveryAccountControls: some View {
-    VStack(alignment: .leading, spacing: Space.s) {
-      Text(
-        "After authorizing your Recovery account in Startup Disk, boot macOS and finish here in the installer before returning to Omarchy Recovery."
-      )
-      .omarchyHelpText()
-      .fixedSize(horizontal: false, vertical: true)
-      SecureField("Recovery account password", text: $recoveryPassword)
-        .disabled(session.isBusy)
-      Button("Finish Recovery Account") {
-        let password = Data(recoveryPassword.utf8)
-        recoveryPassword = ""
-        recoveryAccountError = nil
-        Task {
-          do {
-            try await session.finalizeRecoveryAccount(password: password)
-          } catch {
-            recoveryAccountError = error.localizedDescription
-          }
-        }
-      }
-      .omarchySecondaryButton()
-      .disabled(session.isBusy || recoveryPassword.isEmpty)
-      if session.isBusy {
-        ProgressView("Finishing Recovery account…")
-      }
-      if let recoveryAccountError {
-        CautionCallout(text: recoveryAccountError)
+  private func finishRecoveryAccount() {
+    guard session.recoveryAccountFinishState == .ready, !recoveryPassword.isEmpty else { return }
+    let password = Data(recoveryPassword.utf8)
+    recoveryPassword = ""
+    recoveryAccountFinishFailed = false
+    Task {
+      do {
+        try await session.finalizeRecoveryAccount(password: password)
+      } catch {
+        recoveryAccountFinishFailed = true
       }
     }
   }
@@ -837,6 +821,61 @@ struct OnePageInstallerView: View {
       chosenOmarchyBytes = plan.omarchyBytes
     default:
       break
+    }
+  }
+}
+
+struct FinishRecoveryAccountSection: View {
+  let state: InstallerSession.RecoveryAccountFinishState
+  @Binding var password: String
+  let failed: Bool
+
+  private let passwordLabel = "Recovery account password"
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text(state == .finished ? "Recovery account ready" : "Finish setting up Recovery")
+        .font(OmarchyTheme.heading)
+        .accessibilityAddTraits(.isHeader)
+        .fixedSize(horizontal: false, vertical: true)
+      if state == .finished {
+        Label(
+          "Return to Omarchy Recovery and sign in with your account.",
+          systemImage: "checkmark.circle"
+        )
+        .omarchyHelpText()
+        .fixedSize(horizontal: false, vertical: true)
+      } else {
+        Text("Startup Disk authorized your account. Enter its password to finish Recovery setup.")
+          .omarchyHelpText()
+          .fixedSize(horizontal: false, vertical: true)
+        FormField(label: passwordLabel) {
+          SecureField("", text: $password)
+            .textFieldStyle(.roundedBorder)
+            .textContentType(.password)
+            .accessibilityLabel(passwordLabel)
+            .privacySensitive()
+            .disabled(state == .finishing)
+        }
+        if state == .finishing {
+          HStack(spacing: Space.s) {
+            NativeSpinner()
+              .controlSize(.small)
+              .accessibilityHidden(true)
+            Text("Finishing your Recovery account…")
+              .omarchyHelpText()
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        } else if failed {
+          Label(
+            "Couldn’t finish Recovery setup. Check your Recovery account password and try again.",
+            systemImage: "exclamationmark.triangle"
+          )
+          .font(OmarchyTheme.detail)
+          .foregroundStyle(OmarchyTheme.danger)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+      }
     }
   }
 }
