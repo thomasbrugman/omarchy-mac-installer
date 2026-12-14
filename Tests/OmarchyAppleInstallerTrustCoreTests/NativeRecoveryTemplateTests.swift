@@ -59,6 +59,62 @@
         archive: archive, in: root, owner: owner, requirement: requirement, verify: verify)
     }
 
+    func testRecoveryAppUpdateRebuildsQuarantinedTemplateWithoutSourceMetadata() throws {
+      let (root, app) = try fixture()
+      let fm = FileManager.default
+      defer { try? fm.removeItem(at: root) }
+      let resource = "Contents/Resources/example.txt"
+      let executable = "Contents/MacOS/OmarchyRecovery"
+      try fm.createDirectory(
+        at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: false)
+      try Data("resource".utf8).write(to: app.appendingPathComponent(resource))
+      let quarantine = "com.apple.quarantine"
+      let value = Array("0081;6b1fed87;Safari;".utf8)
+      let paths = ["", resource, executable]
+      func item(_ bundle: URL, _ path: String) -> URL {
+        path.isEmpty ? bundle : bundle.appendingPathComponent(path)
+      }
+      for path in paths {
+        value.withUnsafeBytes { bytes in
+          XCTAssertEqual(
+            setxattr(item(app, path).path, quarantine, bytes.baseAddress, bytes.count, 0, 0), 0)
+        }
+      }
+
+      let scratch = root.appendingPathComponent("update")
+      try fm.createDirectory(
+        at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      XCTAssertThrowsError(
+        try RecoveryAccountHandoff.prepareRecoveryAppUpdate(
+          from: app, in: scratch, owner: geteuid(), requirement: "pinned"
+        ) { _ in throw NativeRecoveryTemplateError.invalidIdentity }
+      ) { error in
+        XCTAssertEqual(error as? NativeRecoveryTemplateError, .invalidIdentity)
+      }
+      XCTAssertEqual(try fm.contentsOfDirectory(atPath: scratch.path), [])
+
+      var verified: [URL] = []
+      let prepared = try RecoveryAccountHandoff.prepareRecoveryAppUpdate(
+        from: app, in: scratch, owner: geteuid(), requirement: "pinned"
+      ) { verified.append($0) }
+      XCTAssertEqual(verified, [prepared.app])
+      for path in paths {
+        let source = item(app, path)
+        let candidate = item(prepared.app, path)
+        XCTAssertEqual(getxattr(source.path, quarantine, nil, 0, 0, 0), value.count)
+        let size = getxattr(candidate.path, quarantine, nil, 0, 0, 0)
+        let attributeError = errno
+        XCTAssertEqual(size, -1)
+        XCTAssertEqual(attributeError, ENOATTR)
+        let attributes = try fm.attributesOfItem(atPath: candidate.path)
+        XCTAssertEqual(attributes[.ownerAccountID] as? UInt32, geteuid())
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, path == resource ? 0o400 : 0o700)
+        if !path.isEmpty {
+          XCTAssertEqual(try Data(contentsOf: candidate), try Data(contentsOf: source))
+        }
+      }
+    }
+
     func testSnapshotBindsCompleteInventoryAndDoesNotChangeSource() throws {
       let (root, app) = try fixture()
       defer { try? FileManager.default.removeItem(at: root) }

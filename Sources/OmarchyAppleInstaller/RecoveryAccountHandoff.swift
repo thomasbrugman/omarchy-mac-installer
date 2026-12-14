@@ -236,6 +236,15 @@
       try RecoveryFileTransaction.flushDirectory(system)
     }
 
+    static func prepareRecoveryAppUpdate(
+      from source: URL, in scratch: URL, owner: uid_t, requirement: String,
+      verify: (URL) throws -> Void
+    ) throws -> PreparedNativeRecoveryTemplate {
+      try NativeRecoveryTemplate.prepare(
+        data: NativeRecoveryTemplate.archiveData(from: source), in: scratch,
+        owner: owner, requirement: requirement, verify: verify)
+    }
+
     static func updateRecoveryApp(for target: RecoveryAccountTarget, clientBundle: URL?) throws {
       let fm = FileManager.default
       let found = recoveryTemplateCandidates(clientBundle: clientBundle)
@@ -304,12 +313,10 @@
       try fm.createDirectory(
         at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       defer { try? fm.removeItem(at: scratch) }
-      let candidate = scratch.appendingPathComponent(
-        InstallerProductIdentity.recoveryAppBundleName, isDirectory: true)
-      try fm.copyItem(at: source, to: candidate)
-      _ = try AccountNativeCommand.checked(
-        "/usr/bin/codesign",
-        ["--verify", "--deep", "--strict", "-R=" + requirement, candidate.path])
+      let prepared = try prepareRecoveryAppUpdate(
+        from: source, in: scratch, owner: 0, requirement: requirement
+      ) { app in try NativeRecoveryTemplate.verify(app, requirement: requirement) }
+      let candidate = prepared.app
       let backup = system.appendingPathComponent(
         "Aurora/Recovery/AppBackups/\(UUID().uuidString).app", isDirectory: true)
       try fm.createDirectory(

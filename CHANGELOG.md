@@ -4,6 +4,10 @@ All notable changes to Omarchy Mac Installer are documented in this file.
 Future `vX.Y.Z` app releases automatically pull their matching section from here
 into the GitHub Release notes (`Packaging/release/publish-app`).
 
+## Unreleased
+
+- **Keep download quarantine out of the Recovery app:** The pre-shutdown update rebuilds the verified Recovery app in the privileged helper’s staging area instead of copying quarantine attributes and ownership from the downloaded installer.
+
 ## 2.4.2
 
 ### Bug Fixes & UX
