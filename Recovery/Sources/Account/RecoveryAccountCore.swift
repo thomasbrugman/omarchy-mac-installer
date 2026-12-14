@@ -38,6 +38,7 @@ public struct RecoveryAccountRecord: Codable, Equatable, Sendable {
   public var generatedUID: String
   public var phase: String
   public var tokenReconciled: Bool = false
+  public var prebootPublished: Bool?
 
   public init(target: RecoveryAccountTarget, username: String, generatedUID: String, phase: String)
   {
@@ -731,12 +732,18 @@ public enum RecoveryAccountInstaller {
 
   public static func finalize(
     _ target: RecoveryAccountTarget, password: Data, installationPending: Bool = false,
-    expectedPendingOwner: RecoveryAccountRecord? = nil
+    expectedPendingOwner: RecoveryAccountRecord? = nil,
+    prebootPublicationLog: ((String) -> Void)? = nil
   ) throws
     -> RecoveryAccountRecord
   {
     try validatePassword(password)
     let ctx = try context(target, writable: true)
+    if expectedPendingOwner != nil {
+      // Do not leave a publication journal that could restore pre-owner
+      // metadata after the macOS fallback has finalized the account.
+      try RecoveryPrebootPublication(context: ctx).resume()
+    }
     try resumeFinalization(ctx, target: target)
     guard var record = try inspect(target) else {
       throw AccountSetupFailure("Create the recovery account before authorizing it.")
@@ -771,7 +778,7 @@ public enum RecoveryAccountInstaller {
         FinalizationJournal(
           target: target, username: record.username, directory: backup.lastPathComponent,
           files: finalizationFiles(ctx, username: record.username).map(\.path))), to: pending)
-    return try withFinalizationTransaction(transaction, pending: pending, backup: backup) {
+    let result = try withFinalizationTransaction(transaction, pending: pending, backup: backup) {
       try transaction.clearImmutableFlags()
       let account = try user(ctx, record.username)
       let authorities = account["authentication_authority"] as? [String] ?? []
@@ -869,6 +876,35 @@ public enum RecoveryAccountInstaller {
       record.phase = "finalized"
       try save(record, ctx)
       return (record, relocated)
+    }
+    guard let log = prebootPublicationLog, crypto["VolumeOwner"] as? Bool != true else {
+      return result
+    }
+    do {
+      return try RecoveryPrebootPublication(context: ctx).publish(
+        result, users: { try users(target) },
+        update: {
+          _ = try AccountNativeCommand.checked(
+            "/usr/sbin/diskutil",
+            ["apfs", "updatePreboot", target.dataUUID, "-od", ctx.database.path], timeout: 90)
+        },
+        save: { try save($0, ctx) }, log: log)
+    } catch {
+      log("Optional Recovery Preboot publication failed: \(error.localizedDescription)")
+      return result
+    }
+  }
+
+  static func resumePrebootPublication(
+    _ target: RecoveryAccountTarget, log: (String) -> Void
+  ) {
+    do {
+      let ctx = try context(target, writable: true)
+      try RecoveryPrebootPublication(context: ctx).resume()
+    } catch {
+      log(
+        "Interrupted Recovery Preboot publication could not be restored: \(error.localizedDescription)"
+      )
     }
   }
 

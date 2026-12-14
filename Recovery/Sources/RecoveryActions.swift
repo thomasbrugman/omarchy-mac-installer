@@ -662,6 +662,9 @@ enum RecoveryActions {
   static func prepareStartupDiskHandoff() throws -> URL {
     try recoveryOnly()
     _ = try installed()
+    if let target = try? accountTarget() {
+      RecoveryAccountInstaller.resumePrebootPublication(target, log: InstallerLog.shared.append)
+    }
     try RecoveryVersionMetadata.showForStartupDisk(system: volume)
     let application = URL(fileURLWithPath: "/System/Applications/Utilities/Startup Disk.app")
     try check(
@@ -781,11 +784,13 @@ enum RecoveryActions {
     try requireEnrollmentEnvironment()
     let target = try accountTarget()
     try RecoveryAccountInstaller.refreshMountedGroup(target)
+    RecoveryAccountInstaller.resumePrebootPublication(target, log: InstallerLog.shared.append)
     _ = try RecoveryAccountInstaller.prepare(target, username: username, password: password)
     // Startup Disk can leave a matching APFS credential before ownership is
     // granted. Reconcile that proven credential before sending the user back.
     // With no credential yet, finalize leaves the prepared account unchanged.
-    return try RecoveryAccountInstaller.finalize(target, password: password)
+    return try RecoveryAccountInstaller.finalize(
+      target, password: password, prebootPublicationLog: InstallerLog.shared.append)
   }
 }
 
