@@ -8,7 +8,7 @@ into the GitHub Release notes (`Packaging/release/publish-app`).
 
 ### Bug Fixes & UX
 
-- **Finish your Recovery account from macOS:** After authorizing the account in Startup Disk, open Omarchy Installer from macOS to finish setup before returning to Omarchy Recovery. No Terminal relaunch is needed.
+- **Finish your Recovery account from macOS:** Before entering Recovery, you can opt to open the installed Omarchy Installer once at your next macOS login. After authorizing the account in Startup Disk, sign in to macOS and finish setup with your Recovery password. If the installer doesn’t open, launch it yourself. No Terminal relaunch is needed.
 
 ## 2.4.2
 

@@ -129,6 +129,15 @@
       }
       return nil
     }
+
+    public func recoveryAccountFinishState(
+      for continuationTarget: RecoveryAccountTarget
+    ) -> RecoveryAccountFinishState? {
+      guard let reply = recoveryAccount, reply.target == continuationTarget,
+        reply.record?.target == continuationTarget, reply.ticket != nil
+      else { return nil }
+      return recoveryAccountFinishState
+    }
     /// The skipped account was started in Recovery but its ownership was never
     /// finalized, so Recovery resumes it rather than offering a new one.
     /// Finalizing clears the deferral, so a finalized record that is still
@@ -848,7 +857,9 @@
 
     public var powerButtonGuide: MacPowerButtonGuide { lastHost?.powerButtonGuide ?? .generic }
 
-    public func prepareRecoveryHandoffAndShutdown() async throws -> Bool {
+    public func prepareRecoveryHandoffAndShutdown(
+      beforeShutdown: (RecoveryAccountTarget) -> Void = { _ in }
+    ) async throws -> Bool {
       guard !isBusy else { return false }
       isBusy = true
       defer { isBusy = false }
@@ -873,6 +884,7 @@
       if case .existingInstallRefused = phase, reply.accountDeferred == true {
         showsRecoveryAccountSetup = true
       }
+      beforeShutdown(target)
       return environment.requestShutdown()
     }
 

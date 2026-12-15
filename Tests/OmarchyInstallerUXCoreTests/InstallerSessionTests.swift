@@ -33,8 +33,14 @@
         let session = InstallerSession(environment: environment)
         await session.inspect()
         let before = environment.requestShutdownCount
-        let accepted = try await session.prepareRecoveryHandoffAndShutdown()
+        var armed = false
+        let accepted = try await session.prepareRecoveryHandoffAndShutdown { preparedTarget in
+          XCTAssertEqual(preparedTarget, target)
+          XCTAssertEqual(environment.requestShutdownCount, before)
+          armed = true
+        }
         XCTAssertTrue(accepted)
+        XCTAssertTrue(armed)
         XCTAssertEqual(environment.requestShutdownCount, before + 1)
       }
     }
@@ -57,7 +63,9 @@
         let session = InstallerSession(environment: environment)
         await session.inspect()
         do {
-          _ = try await session.prepareRecoveryHandoffAndShutdown()
+          _ = try await session.prepareRecoveryHandoffAndShutdown { _ in
+            XCTFail("An unverified handoff must not arm the continuation")
+          }
           XCTFail("Incomplete or changed Recovery handoff must fail")
         } catch {}
         XCTAssertEqual(environment.requestShutdownCount, 0)
@@ -1905,6 +1913,11 @@
       await session.inspect()
       XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
       XCTAssertEqual(session.recoveryAccountFinishState, .ready)
+      XCTAssertEqual(session.recoveryAccountFinishState(for: target), .ready)
+      let replacedTarget = RecoveryAccountTarget(
+        volumeName: target.volumeName, systemUUID: target.systemUUID,
+        dataUUID: UUID().uuidString, groupUUID: target.groupUUID, prebootUUID: target.prebootUUID)
+      XCTAssertNil(session.recoveryAccountFinishState(for: replacedTarget))
       environment.onFinalize = { [weak session] in
         XCTAssertEqual(session?.recoveryAccountFinishState, .finishing)
       }
@@ -1915,6 +1928,7 @@
       XCTAssertTrue(session.canFinishRecoveryAccountInMacOS)
       XCTAssertFalse(session.isBusy)
       XCTAssertEqual(session.recoveryAccountFinishState, .ready)
+      XCTAssertEqual(session.recoveryAccountFinishState(for: target), .ready)
       account.phase = "finalized"
       environment.finalizeReply = RecoveryAccountReply(
         ticket: "finish", target: target, record: account, canFinishInMacOS: false)
@@ -1922,7 +1936,33 @@
       XCTAssertFalse(session.canFinishRecoveryAccountInMacOS)
       XCTAssertEqual(session.recoveryAccount?.record?.phase, "finalized")
       XCTAssertEqual(session.recoveryAccountFinishState, .finished)
+      XCTAssertEqual(session.recoveryAccountFinishState(for: target), .finished)
       XCTAssertEqual(environment.accountCalls, ["inspect", "finalize:finish", "finalize:finish"])
+    }
+
+    func testContinuationDoesNotOfferFinishWithoutOwnerOrHelperReply() async throws {
+      let environment = MockInstallerEnvironment()
+      environment.host = HostDisplay(
+        chipAndSpace: "Apple A18 Pro", supported: true,
+        existingInstalls: [
+          ExistingInstallDisplay(sourceIdentifier: "disk0s3", sizeDescription: "89 GB")
+        ])
+      let target = try XCTUnwrap(environment.accountReply?.target)
+      let account = RecoveryAccountRecord(
+        target: target, username: "owner", generatedUID: UUID().uuidString,
+        phase: "awaiting-ownership")
+      for reply in [
+        nil,
+        RecoveryAccountReply(
+          ticket: "inspect", target: target, record: account, canFinishInMacOS: false),
+      ] {
+        environment.accountReply = reply
+        let session = InstallerSession(environment: environment)
+        await session.inspect()
+        XCTAssertNil(session.recoveryAccountFinishState(for: target))
+        XCTAssertFalse(session.canStartInstallation)
+        XCTAssertEqual(environment.prepareCount, 0)
+      }
     }
 
     func testAnExistingInstallFoundWhilePlanningIsRefusedToo() async {

@@ -29,7 +29,8 @@ enum CompletionAction: Equatable {
     [
       "Select “\(volumeName)”, click “Restart…”, then “Authorize Users…”. Use your macOS and recovery account credentials when asked.",
       "Startup Disk restarts your Mac. If Omarchy starts, shut down, hold the power button until Startup Options appears, and select your macOS disk.",
-      "In macOS, open the Omarchy Installer, choose “Finish Recovery Account”, and enter your recovery account password.",
+      "Sign in to macOS. If Omarchy Installer doesn’t open automatically, open it yourself. Choose “Finish Recovery Account” and enter your recovery account password.",
+      "After setup finishes, follow the installer’s instructions to return to Omarchy’s paired Recovery.",
     ]
   }
 }

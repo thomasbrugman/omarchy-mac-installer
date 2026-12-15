@@ -29,9 +29,11 @@ import AppKit
     }
     precondition(CompletionAction.openStartupDisk.title == "Open Startup Disk")
     let steps = CompletionAction.startupDiskSteps(volumeName: "Omarchy Test")
-    precondition(steps.count == 3 && steps[0].contains("Omarchy Test"))
+    precondition(steps.count == 4 && steps[0].contains("Omarchy Test"))
     precondition(steps[1].contains("restarts") && steps[1].contains("select your macOS disk"))
     precondition(steps[2].contains("Finish Recovery Account") && steps[2].contains("password"))
+    precondition(steps[2].contains("open it yourself"))
+    precondition(steps[3].contains("Omarchy’s paired Recovery"))
     print("PASS account handoff: open Startup Disk, return to macOS, finish Recovery account")
   }
 }

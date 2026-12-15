@@ -1,12 +1,64 @@
 import AppKit
+import Observation
 import OmarchyAppleInstallerTrustCore
 import OmarchyInstallerUXCore
+import ServiceManagement
 import SwiftUI
 
 @MainActor
+@Observable
 private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegate {
   static var removalInProgress = false
   static weak var session: InstallerSession?
+  private(set) var continuationLaunch: RecoveryAccountContinuation.Launch?
+
+  func openInstallerManually() {
+    continuationLaunch = .normal
+  }
+
+  private var installedApp: Bool {
+    RecoveryAccountContinuation.isInstalledApp(
+      Bundle.main.bundleURL, home: FileManager.default.homeDirectoryForCurrentUser)
+  }
+
+  static var continuation: RecoveryAccountContinuation {
+    let service = SMAppService.mainApp
+    func stateLocation() throws -> URL {
+      try FileManager.default.url(
+        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      )
+      .appendingPathComponent(InstallerProductIdentity.appIdentifier, isDirectory: true)
+      .appendingPathComponent("recovery-account-continuation.json")
+    }
+    return RecoveryAccountContinuation(
+      read: {
+        do {
+          return try JSONDecoder().decode(
+            RecoveryAccountContinuation.State.self, from: Data(contentsOf: stateLocation()))
+        } catch CocoaError.fileReadNoSuchFile {
+          return nil
+        }
+      },
+      write: { state in
+        let url = try stateLocation()
+        if let state {
+          try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try JSONEncoder().encode(state).write(to: url, options: .atomic)
+        } else {
+          try FileManager.default.removeItem(at: url)
+        }
+      },
+      status: {
+        switch service.status {
+        case .notRegistered: .available
+        case .enabled: .enabled
+        default: .unavailable
+        }
+      },
+      register: { try service.register() },
+      unregister: { try service.unregister() })
+  }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if Self.removalInProgress || Self.session?.isExecutionInProgress == true {
@@ -48,7 +100,15 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
     // installer again. Opt out for good.
     NSApp.disableRelaunchOnLogin()
 
+    guard instanceLease != nil else { return }
     #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("--simulate")
+        || InstallerPreviewSelection.scenario(from: ProcessInfo.processInfo.environment) != nil
+      {
+        continuationLaunch = .normal
+      } else {
+        continuationLaunch = Self.continuation.consume(installedApp: installedApp)
+      }
       // A bare SwiftPM executable has no Info.plist, so Launch Services
       // registers it background-only and the window never appears. Promote
       // unbundled debug runs to a regular, frontmost app; the packaged app
@@ -57,6 +117,8 @@ private final class InstallerApplicationDelegate: NSObject, NSApplicationDelegat
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
       }
+    #else
+      continuationLaunch = Self.continuation.consume(installedApp: installedApp)
     #endif
   }
 }
@@ -104,10 +166,29 @@ struct OmarchyAppleInstallerApp: App {
     #endif
   }
 
+  @ViewBuilder
   private var liveContent: some View {
-    OnePageInstallerView(
-      environment: InstallerEnvironmentFactory.make(), channel: channel,
-      onSessionAvailable: rememberSession)
+    switch applicationDelegate.continuationLaunch {
+    case nil:
+      ProgressView()
+    case .normal?:
+      OnePageInstallerView(
+        environment: InstallerEnvironmentFactory.make(), channel: channel,
+        continuation: InstallerApplicationDelegate.continuation,
+        onSessionAvailable: rememberSession)
+    case .finish(let target)?:
+      OnePageInstallerView(
+        environment: InstallerEnvironmentFactory.make(), channel: channel,
+        continuationTarget: target)
+    case .manualInstructions?:
+      ContentUnavailableView {
+        Label("Open the installer manually", systemImage: "arrow.clockwise")
+      } description: {
+        Text(OnePageInstallerView.continuationInstructions)
+      } actions: {
+        Button("Open Installer", action: applicationDelegate.openInstallerManually)
+      }
+    }
   }
 
   private func rememberSession(_ session: InstallerSession) {

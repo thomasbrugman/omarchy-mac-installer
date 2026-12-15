@@ -1,6 +1,7 @@
 import AppKit
 import OmarchyAppleInstallerTrustCore
 import OmarchyInstallerUXCore
+import RecoveryAccountCore
 import SwiftUI
 
 /// Version 2 of the installer: one page. A pinned masthead, a centered or
@@ -24,16 +25,23 @@ struct OnePageInstallerView: View {
   @State private var shutdownFailure: String?
   @State private var recoveryPassword = ""
   @State private var recoveryAccountFinishFailed = false
+  @State private var wantsRecoveryContinuation = false
+  @State private var recoveryContinuationArmed = false
+  @State private var recoveryContinuationUnavailable = false
   /// Which channel this Mac reads. Owned by the scene so the banner always
   /// names the channel the next preparation will actually fetch; `nil` when
   /// the bundle has no release descriptor to fetch from.
   let channel: ReleaseChannel?
+  private let continuation: RecoveryAccountContinuation?
+  private let continuationTarget: RecoveryAccountTarget?
   let onChannelAvailability: (Bool) -> Void
   let onSessionAvailable: (InstallerSession) -> Void
 
   init(
     environment: any InstallerEnvironment,
     channel: ReleaseChannel?,
+    continuation: RecoveryAccountContinuation? = nil,
+    continuationTarget: RecoveryAccountTarget? = nil,
     onChannelAvailability: @escaping (Bool) -> Void = { _ in },
     onSessionAvailable: @escaping (InstallerSession) -> Void = { _ in }
   ) {
@@ -43,6 +51,8 @@ struct OnePageInstallerView: View {
         allowsEncryption: InstallerBuildProfile.current.allowsEncryption
       ))
     self.channel = channel
+    self.continuation = continuation
+    self.continuationTarget = continuationTarget
     self.onChannelAvailability = onChannelAvailability
     self.onSessionAvailable = onSessionAvailable
   }
@@ -54,15 +64,27 @@ struct OnePageInstallerView: View {
     ) {
       masthead
     } content: {
-      VStack(alignment: .leading, spacing: Space.m) { stage }
-        .id(phaseTransitionID)
-        .transition(.opacity)
-        .animation(phaseAnimation, value: phaseTransitionID)
+      VStack(alignment: .leading, spacing: Space.m) {
+        if let continuationTarget {
+          continuationPanel(for: continuationTarget)
+        } else {
+          stage
+        }
+      }
+      .id(phaseTransitionID)
+      .transition(.opacity)
+      .animation(phaseAnimation, value: phaseTransitionID)
     } actions: {
-      HStack(spacing: Space.s + Space.xxs) { actions }
-        .id(phaseTransitionID)
-        .transition(.opacity)
-        .animation(phaseAnimation, value: phaseTransitionID)
+      HStack(spacing: Space.s + Space.xxs) {
+        if let continuationTarget {
+          continuationActions(for: continuationTarget)
+        } else {
+          actions
+        }
+      }
+      .id(phaseTransitionID)
+      .transition(.opacity)
+      .animation(phaseAnimation, value: phaseTransitionID)
     }
     .foregroundStyle(OmarchyTheme.text)
     .background(OmarchyTheme.window)
@@ -156,6 +178,7 @@ struct OnePageInstallerView: View {
   /// straight into planning + background payload download when ready.
   private func recheck() async {
     await session.inspect()
+    guard continuationTarget == nil else { return }
     let channelRefresh = Task { await session.refreshChannelAvailability() }
     if case .welcome = session.phase {
       await session.continueToPlan()
@@ -606,8 +629,55 @@ struct OnePageInstallerView: View {
     }
   }
 
+  static let continuationInstructions =
+    "If you haven’t authorized your account yet, return to Omarchy’s paired Recovery and finish in Startup Disk. Then sign in to macOS and open the installer to check again."
+
+  @ViewBuilder
+  private func continuationPanel(for target: RecoveryAccountTarget) -> some View {
+    if case .inspecting = session.phase {
+      statusPanel(title: PlainLanguage.inspectingSubheadline)
+    } else {
+      Panel {
+        if let state = session.recoveryAccountFinishState(for: target) {
+          FinishRecoveryAccountSection(
+            state: state, password: $recoveryPassword, failed: recoveryAccountFinishFailed)
+        } else {
+          VStack(alignment: .leading, spacing: Space.s) {
+            Text("Recovery account isn’t ready to finish").font(OmarchyTheme.heading)
+            Text(Self.continuationInstructions).omarchyHelpText()
+          }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func continuationActions(for target: RecoveryAccountTarget) -> some View {
+    if let state = session.recoveryAccountFinishState(for: target), state != .finished {
+      Button(action: finishRecoveryAccount) {
+        footerLabel("Finish Recovery Account")
+      }
+      .omarchyPrimaryButton()
+      .disabled(state != .ready || recoveryPassword.isEmpty)
+      .keyboardShortcut(.defaultAction)
+    } else if !session.isBusy {
+      Button {
+        NSApplication.shared.terminate(nil)
+      } label: {
+        footerLabel(PlainLanguage.closeInstaller)
+      }
+      .omarchyPrimaryButton()
+    }
+  }
+
   private func finishRecoveryAccount() {
-    guard session.recoveryAccountFinishState == .ready, !recoveryPassword.isEmpty else { return }
+    let state =
+      if let continuationTarget {
+        session.recoveryAccountFinishState(for: continuationTarget)
+      } else {
+        session.recoveryAccountFinishState
+      }
+    guard state == .ready, !recoveryPassword.isEmpty else { return }
     let password = Data(recoveryPassword.utf8)
     recoveryPassword = ""
     recoveryAccountFinishFailed = false
@@ -678,6 +748,29 @@ struct OnePageInstallerView: View {
       }
       ForEach(handoff.steps) { step in
         RecoveryStepRow(step: step)
+      }
+      if let continuation, !session.isSimulation {
+        Toggle(
+          "Open the installer once when I next sign in to macOS",
+          isOn: $wantsRecoveryContinuation
+        )
+        .disabled(preparingShutdown)
+        .onChange(of: wantsRecoveryContinuation) { _, enabled in
+          if !enabled, recoveryContinuationArmed {
+            continuation.cancel()
+            recoveryContinuationArmed = false
+          }
+          recoveryContinuationUnavailable = false
+        }
+        if recoveryContinuationUnavailable {
+          Text(
+            "Automatic opening is unavailable. Open the installer yourself in macOS. To use automatic opening, run the installer from Applications and allow it in Login Items."
+          )
+          .omarchyHelpText()
+        } else if recoveryContinuationArmed {
+          Text("If shutdown was canceled, turn this off to cancel automatic opening.")
+            .omarchyHelpText()
+        }
       }
       if let message = shutdownFailure ?? session.shutdownMessage {
         CautionCallout(text: message)
@@ -751,11 +844,28 @@ struct OnePageInstallerView: View {
     Task { @MainActor in
       defer { preparingShutdown = false }
       do {
-        if !(try await session.prepareRecoveryHandoffAndShutdown()) {
+        if !(try await session.prepareRecoveryHandoffAndShutdown(beforeShutdown: { target in
+          guard wantsRecoveryContinuation, !recoveryContinuationArmed, let continuation else {
+            return
+          }
+          recoveryContinuationArmed = continuation.arm(
+            for: target,
+            installedApp: RecoveryAccountContinuation.isInstalledApp(
+              Bundle.main.bundleURL, home: FileManager.default.homeDirectoryForCurrentUser))
+          recoveryContinuationUnavailable = !recoveryContinuationArmed
+        })) {
+          if recoveryContinuationArmed {
+            continuation?.cancel()
+            recoveryContinuationArmed = false
+          }
           shutdownFailure =
             "Your Mac couldn’t shut down. Save your work, then choose Apple menu → Shut Down. Keep the setup steps handy."
         }
       } catch {
+        if recoveryContinuationArmed {
+          continuation?.cancel()
+          recoveryContinuationArmed = false
+        }
         shutdownFailure = error.localizedDescription
       }
     }
@@ -840,8 +950,13 @@ struct FinishRecoveryAccountSection: View {
         .fixedSize(horizontal: false, vertical: true)
       if state == .finished {
         Label(
-          "Return to Omarchy Recovery and sign in with your account.",
+          "Return to Omarchy’s paired Recovery and sign in with your Recovery account.",
           systemImage: "checkmark.circle"
+        )
+        .omarchyHelpText()
+        .fixedSize(horizontal: false, vertical: true)
+        Text(
+          "If macOS is the default startup disk, select Omarchy in System Settings → General → Startup Disk first. Then shut down, hold the power button until Startup Options appears, and choose Options."
         )
         .omarchyHelpText()
         .fixedSize(horizontal: false, vertical: true)
