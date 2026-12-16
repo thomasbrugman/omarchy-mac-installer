@@ -87,6 +87,12 @@ public final class RecoveryFileTransaction {
     return transaction
   }
 
+  public func savedData(for file: URL) throws -> Data? {
+    let path = file.standardizedFileURL.path
+    guard let entry = entries.first(where: { $0.path == path }), entry.present else { return nil }
+    return try Data(contentsOf: directory.appendingPathComponent(entry.backup))
+  }
+
   private static func hash(_ bytes: Data) -> String {
     RecoveryDigest.sha256(bytes)
   }

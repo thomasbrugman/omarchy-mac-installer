@@ -682,14 +682,14 @@ public enum RecoveryAccountInstaller {
       separator: "/")
   }
 
-  private struct FinalizationJournal: Codable {
+  struct FinalizationJournal: Codable {
     let target: RecoveryAccountTarget
     let username: String
     let directory: String
     let files: [String]
   }
 
-  private static func finalizationFiles(_ ctx: Context, username: String) -> [URL] {
+  static func finalizationFiles(_ ctx: Context, username: String) -> [URL] {
     [
       "AdminUserRecoveryInfo.plist", "AllUsersInfo.plist", "CryptoUserInfo.plist",
       "secureaccesstoken.plist",
@@ -706,12 +706,14 @@ public enum RecoveryAccountInstaller {
       ]
   }
 
-  private static func resumeFinalization(_ ctx: Context, target: RecoveryAccountTarget) throws {
+  private static func pendingFinalization(
+    _ ctx: Context, target: RecoveryAccountTarget,
+    read: (URL, Int) throws -> Data = protectedRead
+  ) throws -> (pending: URL, transaction: RecoveryFileTransaction, committed: Bool)? {
     let pending = ctx.state.deletingLastPathComponent().appendingPathComponent(
       "finalize.pending.json")
-    guard FileManager.default.fileExists(atPath: pending.path) else { return }
-    let saved = try JSONDecoder().decode(
-      FinalizationJournal.self, from: protectedRead(pending, limit: 65536))
+    guard FileManager.default.fileExists(atPath: pending.path) else { return nil }
+    let saved = try JSONDecoder().decode(FinalizationJournal.self, from: read(pending, 65536))
     guard saved.target == target, validName(saved.username),
       saved.directory.hasPrefix("finalize-"),
       UUID(uuidString: String(saved.directory.dropFirst("finalize-".count))) != nil,
@@ -725,8 +727,16 @@ public enum RecoveryAccountInstaller {
       files: Array(finalizationFiles(ctx, username: saved.username).prefix(saved.files.count)),
       originalFiles: saved.files.map { URL(fileURLWithPath: $0) })
     let status = try? Data(contentsOf: backup.appendingPathComponent("status"))
-    if status != Data("committed\n".utf8) { try transaction.restore() }
-    try FileManager.default.removeItem(at: pending)
+    return (pending, transaction, status == Data("committed\n".utf8))
+  }
+
+  static func resumeFinalization(
+    _ ctx: Context, target: RecoveryAccountTarget,
+    read: (URL, Int) throws -> Data = protectedRead
+  ) throws {
+    guard let journal = try pendingFinalization(ctx, target: target, read: read) else { return }
+    if !journal.committed { try journal.transaction.restore() }
+    try FileManager.default.removeItem(at: journal.pending)
   }
 
   public static func finalize(
@@ -945,10 +955,37 @@ public enum RecoveryAccountInstaller {
   public static func pendingOwner(_ target: RecoveryAccountTarget) throws -> RecoveryAccountRecord?
   {
     let ctx = try context(target, writable: false)
-    guard let pointer = try pointer(system: ctx.system), pointer.target == target,
-      pointer.phase == "awaiting-ownership", try inspect(target) == pointer,
-      try isPendingOwner(pointer, users: users(target))
-    else { return nil }
+    return try pendingOwner(ctx, users: { try users(target) })
+  }
+
+  static func pendingOwner(
+    _ ctx: Context, read: (URL, Int) throws -> Data = protectedRead,
+    users: () throws -> [[String: Any]]
+  ) throws -> RecoveryAccountRecord? {
+    let pointerURL = ctx.system.appendingPathComponent(pointerRelativePath)
+    let pointerData: Data
+    let stateData: Data
+    if let journal = try pendingFinalization(ctx, target: ctx.target, read: read),
+      !journal.committed
+    {
+      guard let savedPointer = try journal.transaction.savedData(for: pointerURL),
+        let savedState = try journal.transaction.savedData(for: ctx.state)
+      else { return nil }
+      pointerData = savedPointer
+      stateData = savedState
+    } else {
+      guard FileManager.default.fileExists(atPath: pointerURL.path),
+        FileManager.default.fileExists(atPath: ctx.state.path)
+      else { return nil }
+      pointerData = try read(pointerURL, 65536)
+      stateData = try read(ctx.state, 65536)
+    }
+    let pointer = try JSONDecoder().decode(RecoveryAccountRecord.self, from: pointerData)
+    try pointer.validate()
+    guard pointer.target == ctx.target, pointer.phase == "awaiting-ownership" else { return nil }
+    let state = try JSONDecoder().decode(RecoveryAccountRecord.self, from: stateData)
+    try state.validate()
+    guard state == pointer, try isPendingOwner(pointer, users: users()) else { return nil }
     return pointer
   }
 

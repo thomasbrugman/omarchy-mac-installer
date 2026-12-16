@@ -665,6 +665,105 @@
         try Data(contentsOf: backup.appendingPathComponent("status")), Data("restored\n".utf8))
     }
 
+    func testPendingOwnerDetectsUncommittedFinalizationAndIgnoresCommittedOne() throws {
+      let fm = FileManager.default
+      let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      let system = root.appendingPathComponent("System", isDirectory: true)
+      let data = root.appendingPathComponent("Data", isDirectory: true)
+      let preboot = root.appendingPathComponent("Preboot", isDirectory: true)
+      defer { try? fm.removeItem(at: root) }
+
+      let awaiting = pendingOwnerFixture()
+      let ctx = RecoveryAccountInstaller.Context(
+        target: awaiting.target, system: system, data: data, preboot: preboot)
+      let pointer = system.appendingPathComponent(RecoveryAccountInstaller.pointerRelativePath)
+      for dir in [
+        ctx.state.deletingLastPathComponent(), pointer.deletingLastPathComponent(),
+        ctx.database.appendingPathComponent("users", isDirectory: true), ctx.metadata,
+        system.appendingPathComponent("System/Library/CoreServices", isDirectory: true),
+        system.appendingPathComponent("Aurora/Recovery/State", isDirectory: true),
+      ] {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+      }
+
+      let awaitingBytes = try JSONEncoder().encode(awaiting)
+      try awaitingBytes.write(to: ctx.state)
+      try awaitingBytes.write(to: pointer)
+
+      let files = RecoveryAccountInstaller.finalizationFiles(ctx, username: awaiting.username)
+      let backup = ctx.state.deletingLastPathComponent().appendingPathComponent(
+        "finalize-" + UUID().uuidString)
+      let transaction = try RecoveryFileTransaction(directory: backup, files: files)
+      let pending = ctx.state.deletingLastPathComponent().appendingPathComponent(
+        "finalize.pending.json")
+      try RecoveryFileTransaction.write(
+        try JSONEncoder().encode(
+          RecoveryAccountInstaller.FinalizationJournal(
+            target: awaiting.target, username: awaiting.username,
+            directory: backup.lastPathComponent, files: files.map(\.path))),
+        to: pending)
+
+      var finalized = awaiting
+      finalized.phase = "finalized"
+      finalized.tokenReconciled = true
+      let finalizedBytes = try JSONEncoder().encode(finalized)
+      let matching: [[String: Any]] = [
+        ["APFSCryptoUserUUID": awaiting.generatedUID, "VolumeOwner": true]
+      ]
+
+      // Crash after saving finalized state.json but before updating pointer or committing.
+      try finalizedBytes.write(to: ctx.state)
+      XCTAssertEqual(
+        try RecoveryAccountInstaller.pendingOwner(ctx, read: fixtureRead, users: { matching }),
+        awaiting)
+
+      // Crash after saving both finalized state.json and pointer, before commit writes status.
+      try finalizedBytes.write(to: pointer)
+      let discovered = try RecoveryAccountInstaller.pendingOwner(
+        ctx, read: fixtureRead, users: { matching })
+      XCTAssertEqual(discovered, awaiting)
+
+      // Retrying finalization replays the uncommitted journal and restores the exact record
+      // pendingOwner returned, so expectedPendingOwner matches.
+      try RecoveryAccountInstaller.resumeFinalization(
+        ctx, target: awaiting.target, read: fixtureRead)
+      XCTAssertFalse(fm.fileExists(atPath: pending.path))
+      XCTAssertEqual(
+        try JSONDecoder().decode(RecoveryAccountRecord.self, from: Data(contentsOf: ctx.state)),
+        discovered)
+      XCTAssertEqual(
+        try JSONDecoder().decode(RecoveryAccountRecord.self, from: Data(contentsOf: pointer)),
+        discovered)
+      XCTAssertEqual(
+        try RecoveryAccountInstaller.pendingOwner(ctx, read: fixtureRead, users: { matching }),
+        awaiting)
+
+      // Crash after commit writes status="committed\n" but before finalize.pending.json is removed:
+      // finalization already committed, so pendingOwner must return nil.
+      let committedBackup = ctx.state.deletingLastPathComponent().appendingPathComponent(
+        "finalize-" + UUID().uuidString)
+      let committedTransaction = try RecoveryFileTransaction(
+        directory: committedBackup, files: files)
+      try RecoveryFileTransaction.write(
+        try JSONEncoder().encode(
+          RecoveryAccountInstaller.FinalizationJournal(
+            target: awaiting.target, username: awaiting.username,
+            directory: committedBackup.lastPathComponent, files: files.map(\.path))),
+        to: pending)
+      try finalizedBytes.write(to: ctx.state)
+      try finalizedBytes.write(to: pointer)
+      try committedTransaction.commit()
+      XCTAssertNil(
+        try RecoveryAccountInstaller.pendingOwner(ctx, read: fixtureRead, users: { matching }))
+
+      // Once the committed journal is cleared, finalized records still return nil.
+      try RecoveryAccountInstaller.resumeFinalization(
+        ctx, target: awaiting.target, read: fixtureRead)
+      XCTAssertNil(
+        try RecoveryAccountInstaller.pendingOwner(ctx, read: fixtureRead, users: { matching }))
+      _ = transaction
+    }
+
     func testAHandoffMatchesItsInstallationWhateverTheReceiptSaid() {
       let target = RecoveryAccountTarget(
         volumeName: "Omarchy", systemUUID: "11111111-1111-4111-8111-111111111111",
